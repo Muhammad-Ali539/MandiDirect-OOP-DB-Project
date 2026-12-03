@@ -1,0 +1,151 @@
+@using System.Data
+@{
+    Layout = null;
+    int nodeId = ViewBag.NodeId ?? 1;
+    int categoryId = ViewBag.CategoryId ?? 0;
+    DataTable produce = ViewBag.Produce as DataTable ?? new DataTable();
+    string userName = ViewBag.LoggedInUser ?? "Guest";
+    string userRole = ViewBag.LoggedInRole ?? "None";
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>MandiDirect - Farm to Node</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f7f8; color: #222; }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; background: #fff; padding: 12px 16px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 16px; }
+        .row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+        .box { background: #fff; padding: 14px; border: 1px solid #ddd; border-radius: 6px; flex: 1; min-width: 280px; }
+        .ok { background: #dcfce7; color: #14532d; padding: 10px; border-radius: 5px; margin-bottom: 12px; }
+        .err { background: #fee2e2; color: #7f1d1d; padding: 10px; border-radius: 5px; margin-bottom: 12px; }
+        table { width: 100%; border-collapse: collapse; background: #fff; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #eef2f6; }
+        input, select, button { padding: 6px 8px; margin: 4px 0; }
+        button { background: #166534; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+        a { margin-left: 10px; color: #166534; font-weight: bold; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <div class="top-bar">
+        <div>
+            <strong>MandiDirect</strong> — Blind Farm-to-Node Produce Pickup
+            <a href="/Mandi/Dashboard">Go to Zameendar / Admin KPI Dashboard</a>
+        </div>
+        <div>User: <strong>@userName</strong> (@userRole)</div>
+    </div>
+
+    @if (TempData["Success"] != null)
+    {
+        <div class="ok">@TempData["Success"]</div>
+    }
+    @if (TempData["Error"] != null)
+    {
+        <div class="err">@TempData["Error"]</div>
+    }
+
+    <div class="row">
+        <!-- Login Box -->
+        <div class="box">
+            <h3>Login (4 Roles)</h3>
+            <form method="post" action="/Mandi/Login">
+                <label>Email:</label><br />
+                <input type="text" name="email" placeholder="ali@mandi.com" required /><br />
+                <label>Password:</label><br />
+                <input type="password" name="password" placeholder="1234" required /><br />
+                <button type="submit">Login</button>
+            </form>
+            <small>Test accounts: admin@mandi.com, farmer@mandi.com, manager@mandi.com, ali@mandi.com (pass: 1234)</small>
+        </div>
+
+        <!-- Customer Order Box -->
+        <div class="box">
+            <h3>Customer Order (Pay & Get Receipt)</h3>
+            <form method="post" action="/Mandi/PlaceOrder">
+                <label>Customer ID:</label>
+                <input type="number" name="customerId" value="4" required /><br />
+
+                <label>City Node ID (1=Model Town, 2=Johar Town):</label>
+                <input type="number" name="nodeId" value="@nodeId" required /><br />
+
+                <label>Produce ID (1=Potato, 2=Spinach, 3=Kinnow):</label>
+                <input type="number" name="produceId" value="1" required /><br />
+
+                <label>Quantity (Kg):</label>
+                <input type="number" step="0.5" name="qtyKg" value="5" required /><br />
+
+                <label>Payment Method:</label>
+                <select name="paymentMethod">
+                    <option value="Card">Card</option>
+                    <option value="MobileWallet">MobileWallet</option>
+                </select><br />
+
+                <button type="submit">Pay & Generate Receipt</button>
+            </form>
+        </div>
+
+        <!-- Node Manager Receipt Check -->
+        <div class="box">
+            <h3>Node Manager Receipt Check</h3>
+            <form method="post" action="/Mandi/VerifyReceipt">
+                <label>City Node ID:</label>
+                <input type="number" name="nodeId" value="@nodeId" required /><br />
+
+                <label>Receipt Code:</label>
+                <input type="text" name="receiptCode" maxlength="10" required placeholder="e.g. 9F2A1B" /><br />
+
+                <button type="submit">Verify & Mark Collected</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Node & Category Filter -->
+    <div class="box" style="margin-bottom: 12px;">
+        <form method="get" action="/Mandi/Index">
+            <label>Select City Node:</label>
+            <select name="nodeId">
+                <option value="1" selected="@(nodeId == 1)">Node 1 - Lahore (Model Town)</option>
+                <option value="2" selected="@(nodeId == 2)">Node 2 - Lahore (Johar Town)</option>
+            </select>
+
+            <label style="margin-left: 12px;">Category Filter:</label>
+            <select name="categoryId">
+                <option value="0" selected="@(categoryId == 0)">All Categories</option>
+                <option value="1" selected="@(categoryId == 1)">1 - Root Vegetables</option>
+                <option value="2" selected="@(categoryId == 2)">2 - Leafy Vegetables</option>
+                <option value="3" selected="@(categoryId == 3)">3 - Seasonal Fruits</option>
+            </select>
+
+            <button type="submit">Show Stock</button>
+        </form>
+    </div>
+
+    <!-- Available Produce Table -->
+    <h3>Available Produce at Node #@nodeId</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Produce ID</th>
+                <th>Name</th>
+                <th>Category</th>
+                <th>Retail Price / Kg</th>
+                <th>Available Stock (Kg)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (DataRow r in produce.Rows)
+            {
+                <tr>
+                    <td>@r["ProduceID"]</td>
+                    <td>@r["ProduceName"]</td>
+                    <td>@r["CategoryName"]</td>
+                    <td>Rs. @r["RetailPricePerKg"]</td>
+                    <td>@r["AvailableKg"] Kg</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</body>
+</html>

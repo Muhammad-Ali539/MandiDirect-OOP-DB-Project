@@ -1,0 +1,46 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable messages = ViewBag.Messages as DataTable ?? new DataTable();
+    string role = ViewBag.UserRole ?? "";
+}
+
+<div style="display:grid; grid-template-columns: 1fr 2fr; gap:20px;">
+    <div style="background:#fff; padding:20px; border-radius:8px;">
+        <h3 style="margin-top:0;">@(role == "Admin" ? "Reply to User" : "Ask Admin a Query")</h3>
+        <form method="post" action="/Mandi/SendMessage">
+            @if (role == "Admin")
+            {
+                <label>Recipient User ID (e.g., 4 for Ali):</label><br />
+                <input type="number" name="receiverId" value="4" required style="width:100%; padding:8px; margin:6px 0 12px 0;" /><br />
+            }
+            else
+            {
+                <input type="hidden" name="receiverId" value="1" />
+            }
+
+            <label>Subject:</label><br />
+            <input type="text" name="subject" required placeholder="e.g., Order or Stock Query" style="width:100%; padding:8px; margin:6px 0 12px 0;" /><br />
+
+            <label>Message:</label><br />
+            <textarea name="messageText" rows="4" required style="width:100%; padding:8px; margin:6px 0 12px 0;"></textarea><br />
+
+            <button type="submit" class="btn" style="width:100%;">Send Message</button>
+        </form>
+    </div>
+
+    <div style="background:#fff; padding:20px; border-radius:8px;">
+        <h3 style="margin-top:0;">Conversation History</h3>
+        @foreach (DataRow m in messages.Rows)
+        {
+            <div style="border:1px solid #e5e7eb; padding:12px; border-radius:6px; margin-bottom:10px;">
+                <div style="display:flex; justify-content:space-between; font-size:13px; color:#6b7280;">
+                    <span><strong>From:</strong> @m["SenderName"] (ID: @m["SenderID"]) → <strong>To:</strong> @m["ReceiverName"]</span>
+                    <span>@m["SentAt"]</span>
+                </div>
+                <div style="font-weight:bold; margin:6px 0; color:#14532d;">@m["Subject"]</div>
+                <div>@m["MessageText"]</div>
+            </div>
+        }
+    </div>
+</div>

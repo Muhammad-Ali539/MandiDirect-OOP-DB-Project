@@ -1,0 +1,30 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataRow r = ViewBag.Receipt;
+}
+
+<div style="max-width:480px; margin:0 auto; background:#fff; padding:28px; border-radius:10px; border:2px dashed #16a34a;">
+    <h2 style="text-align:center; color:#14532d; margin-top:0;">MandiDirect Pickup Receipt</h2>
+    <p style="text-align:center; color:#6b7280; font-size:13px;">Show this receipt code at the City Pickup Node counter</p>
+
+    <div style="background:#dcfce7; padding:14px; text-align:center; border-radius:8px; margin:16px 0;">
+        <small style="color:#166534; font-weight:bold;">PICKUP RECEIPT CODE</small>
+        <div style="font-size:32px; font-weight:bold; letter-spacing:4px; color:#14532d;">@r["ReceiptCode"]</div>
+    </div>
+
+    <table style="width:100%; border-collapse:collapse; font-size:14px;">
+        <tr><td style="padding:6px 0;"><strong>Order ID:</strong></td><td>#@r["OrderID"]</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Customer:</strong></td><td>@r["CustomerName"]</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Pickup Hub:</strong></td><td>@r["CityName"] - @r["AreaName"]</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Item:</strong></td><td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Rate:</strong></td><td>Rs. @r["UnitPrice"] / Kg</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Total Paid:</strong></td><td><strong>Rs. @r["TotalAmount"]</strong> (@r["PaymentMethod"])</td></tr>
+        <tr><td style="padding:6px 0;"><strong>Pickup Status:</strong></td><td><span class="badge">@r["PickupStatus"]</span></td></tr>
+    </table>
+
+    <div style="margin-top:20px; display:flex; gap:10px;">
+        <button onclick="window.print()" class="btn" style="flex:1;">Print Receipt</button>
+        <a href="/Mandi/MyOrders" class="btn" style="flex:1; text-align:center; background:#374151;">View All Orders</a>
+    </div>
+</div>
