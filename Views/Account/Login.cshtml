@@ -2,59 +2,55 @@
     Layout = null;
 }
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MandiDirect - Login</title>
-    <style>
-        body { font-family: 'Segoe UI', Arial, sans-serif; background: linear-gradient(135deg, #14532d, #166534); display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-        .login-card { background: #fff; padding: 32px; border-radius: 10px; width: 360px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
-        h2 { margin-top: 0; color: #14532d; text-align: center; }
-        label { font-size: 13px; font-weight: 600; color: #374151; }
-        input { width: 100%; padding: 10px; margin: 6px 0 14px 0; border: 1px solid #d1d5db; border-radius: 6px; box-sizing: border-box; }
-        button { width: 100%; padding: 11px; background: #15803d; color: #fff; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; }
-        button:hover { background: #166534; }
-        .links { text-align: center; margin-top: 14px; font-size: 13px; }
-        .links a { color: #15803d; text-decoration: none; font-weight: 600; }
-        .err { background: #fee2e2; color: #991b1b; padding: 8px; border-radius: 5px; margin-bottom: 12px; font-size: 13px; }
-        .ok { background: #dcfce7; color: #166534; padding: 8px; border-radius: 5px; margin-bottom: 12px; font-size: 13px; }
-        .demo { background: #f9fafb; padding: 10px; border-radius: 6px; font-size: 12px; color: #4b5563; margin-top: 16px; border: 1px solid #e5e7eb; }
-    </style>
+    <link rel="stylesheet" href="~/css/mandi.css" />
 </head>
-<body>
-    <div class="login-card">
-        <h2>MandiDirect Login</h2>
+<body class="auth-page">
+    <div class="auth-brand">
+        <img src="~/images/mandi-logo.png" alt="MandiDirect Logo" class="auth-logo-img" />
+        <div class="auth-brand-title">Mandi Direct</div>
+        <div class="auth-brand-sub">Farm to Node Supply Chain</div>
+    </div>
+
+    <div class="auth-card">
+        <h2 class="auth-heading">Account Login</h2>
 
         @if (ViewBag.Error != null)
         {
-            <div class="err">@ViewBag.Error</div>
+            <div class="msg-err">@ViewBag.Error</div>
         }
         @if (TempData["Success"] != null)
         {
-            <div class="ok">@TempData["Success"]</div>
+            <div class="msg-ok">@TempData["Success"]</div>
         }
 
         <form method="post" action="/Account/Login">
-            <label>Email Address</label>
-            <input type="email" name="email" placeholder="ali@mandi.com" required />
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input id="email" type="email" name="email" class="input-control" placeholder="yourname@mandi.com" required />
+            </div>
 
-            <label>Password</label>
-            <input type="password" name="password" placeholder="Enter password" required />
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input id="password" type="password" name="password" class="input-control" placeholder="Enter your password" required />
+            </div>
 
-            <button type="submit">Sign In</button>
+            <button type="submit" class="btn-primary">Login &rarr;</button>
         </form>
 
-        <div class="links">
-            <a href="/Account/ForgotPassword">Forgot Password?</a>
+        <div class="auth-links">
+            <div><a href="/Account/ForgotPassword">Forgot Password?</a></div>
+            <div>No account? <a href="/Account/Register">Register here</a></div>
         </div>
+    </div>
 
-        <div class="demo">
-            <strong>Demo Accounts (Password: 1234):</strong><br />
-            Customer: <code>ali@mandi.com</code><br />
-            Zameendar: <code>farmer@mandi.com</code><br />
-            Node Manager: <code>manager@mandi.com</code><br />
-            Admin: <code>admin@mandi.com</code>
-        </div>
+    <div class="auth-footer">
+        <div>Direct Farmer-to-Hub Produce Platform</div>
+        <div>UET Lahore &bull; 2nd Semester Project</div>
     </div>
 </body>
 </html>

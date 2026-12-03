@@ -1,5 +1,6 @@
 using System;
 using System.Data;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MandiDirect.Data;
 using MandiDirect.Models;
@@ -20,28 +21,76 @@ namespace MandiDirect.Controllers
             return HttpContext.Session.GetInt32("UserId") != null;
         }
 
-        private void LoadHeaderData()
+        private void LoadLayoutData(string activePage)
         {
+            ViewBag.ActivePage = activePage;
             ViewBag.UserId = HttpContext.Session.GetInt32("UserId") ?? 0;
             ViewBag.UserName = HttpContext.Session.GetString("UserName") ?? "";
+            ViewBag.UserEmail = HttpContext.Session.GetString("UserEmail") ?? "";
+            ViewBag.UserPhone = HttpContext.Session.GetString("UserPhone") ?? "";
             ViewBag.UserRole = HttpContext.Session.GetString("UserRole") ?? "";
+            ViewBag.CityArea = HttpContext.Session.GetString("CityArea") ?? "";
             ViewBag.Notifications = _db.GetNotifications();
         }
 
-        // 1. CUSTOMER DASHBOARD (Vegetable Grid with Images + Order Menu)
         [HttpGet]
-        public IActionResult CustomerDashboard(int nodeId = 1, int categoryId = 0)
+        public IActionResult Dashboard()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("Dashboard");
 
-            ViewBag.NodeId = nodeId;
-            ViewBag.CategoryId = categoryId;
-            ViewBag.Produce = _db.GetProduceAtNode(nodeId, categoryId);
+            int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            string role = HttpContext.Session.GetString("UserRole") ?? "";
+
+            ViewBag.ProfitKpi = _db.GetProfitKpi();
+            ViewBag.NodeSales = _db.GetNodeSalesKpi();
+            ViewBag.CustomerOrders = _db.GetCustomerOrders(userId);
+            ViewBag.Batches = _db.GetSupplyBatches();
+            ViewBag.MessageCount = _db.GetUserMessages(userId, role).Rows.Count;
+
             return View();
         }
 
-        // Place Order -> Redirects to Separate Receipt Page
+        [HttpGet]
+        public IActionResult Profile()
+        {
+            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            LoadLayoutData("Profile");
+            return View();
+        }
+
+        [HttpPost]
+        public IActionResult UpdateProfile(string fullName, string phone, string cityArea)
+        {
+            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+
+            _db.UpdateProfile(userId, fullName, phone, cityArea);
+            HttpContext.Session.SetString("UserName", fullName.Trim());
+            HttpContext.Session.SetString("UserPhone", phone.Trim());
+            HttpContext.Session.SetString("CityArea", cityArea.Trim());
+
+            TempData["Success"] = "Profile updated successfully!";
+            return RedirectToAction("Profile");
+        }
+
+        [HttpGet]
+        public IActionResult Shop(int nodeId = 1, int categoryId = 0, string keyword = "")
+        {
+            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            LoadLayoutData("Shop");
+
+            ViewBag.NodeId = nodeId;
+            ViewBag.CategoryId = categoryId;
+            ViewBag.Keyword = keyword;
+
+            ViewBag.Produce = !string.IsNullOrWhiteSpace(keyword)
+                ? _db.SearchProduce(nodeId, keyword)
+                : _db.SearchProduce(nodeId, categoryId);
+
+            return View();
+        }
+
         [HttpPost]
         public IActionResult PlaceOrder(int nodeId, int produceId, decimal qtyKg, string paymentMethod)
         {
@@ -52,7 +101,7 @@ namespace MandiDirect.Controllers
             {
                 IPayment payment = paymentMethod == "MobileWallet" ? new WalletPayment() : new CardPayment();
 
-                DataTable items = _db.GetProduceAtNode(nodeId);
+                DataTable items = _db.SearchProduce(nodeId, 0);
                 decimal unitPrice = 0;
                 foreach (DataRow r in items.Rows)
                 {
@@ -66,25 +115,25 @@ namespace MandiDirect.Controllers
                 if (!payment.ProcessPayment(unitPrice * qtyKg, out string payMsg))
                 {
                     TempData["Error"] = payMsg;
-                    return RedirectToAction("CustomerDashboard", new { nodeId });
+                    return RedirectToAction("Shop", new { nodeId });
                 }
 
                 var (orderId, _) = _db.PlaceOrder(customerId, nodeId, produceId, qtyKg, payment.PaymentType);
+                TempData["Success"] = payMsg;
                 return RedirectToAction("Receipt", new { orderId });
             }
             catch (Exception ex)
             {
                 TempData["Error"] = ex.Message;
-                return RedirectToAction("CustomerDashboard", new { nodeId });
+                return RedirectToAction("Shop", new { nodeId });
             }
         }
 
-        // 2. SEPARATE RECEIPT PAGE
         [HttpGet]
         public IActionResult Receipt(int orderId)
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("MyOrders");
 
             DataRow? receipt = _db.GetReceiptDetails(orderId);
             if (receipt == null) return RedirectToAction("MyOrders");
@@ -93,24 +142,22 @@ namespace MandiDirect.Controllers
             return View();
         }
 
-        // 3. SEPARATE CUSTOMER ORDERS HISTORY PAGE
         [HttpGet]
         public IActionResult MyOrders()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("MyOrders");
 
             int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
             ViewBag.Orders = _db.GetCustomerOrders(customerId);
             return View();
         }
 
-        // 4. ZAMEENDAR DASHBOARD
         [HttpGet]
-        public IActionResult ZameendarDashboard()
+        public IActionResult SupplyBatches()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("SupplyBatches");
 
             ViewBag.Batches = _db.GetSupplyBatches();
             return View();
@@ -125,21 +172,20 @@ namespace MandiDirect.Controllers
             try
             {
                 _db.AddSupplyBatch(zameendarId, nodeId, produceId, suppliedKg, harvestDate, expiryDate);
-                TempData["Success"] = "Produce batch sent to City Node (supplier identity hidden from customers).";
+                TempData["Success"] = "Harvest batch submitted to hub.";
             }
             catch (Exception ex)
             {
                 TempData["Error"] = ex.Message;
             }
-            return RedirectToAction("ZameendarDashboard");
+            return RedirectToAction("SupplyBatches");
         }
 
-        // 5. NODE MANAGER DASHBOARD
         [HttpGet]
-        public IActionResult NodeManagerDashboard()
+        public IActionResult NodeOperations()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("NodeOperations");
 
             ViewBag.Batches = _db.GetSupplyBatches();
             return View();
@@ -158,7 +204,7 @@ namespace MandiDirect.Controllers
             {
                 TempData["Error"] = ex.Message;
             }
-            return RedirectToAction("NodeManagerDashboard");
+            return RedirectToAction("NodeOperations");
         }
 
         [HttpPost]
@@ -168,33 +214,31 @@ namespace MandiDirect.Controllers
             try
             {
                 _db.ApproveBatch(batchId);
-                TempData["Success"] = $"Batch #{batchId} approved and added to node inventory.";
+                TempData["Success"] = $"Batch #{batchId} approved and added to stock.";
             }
             catch (Exception ex)
             {
                 TempData["Error"] = ex.Message;
             }
-            return RedirectToAction("NodeManagerDashboard");
+            return RedirectToAction("NodeOperations");
         }
 
-        // 6. ADMIN DASHBOARD (KPIs & Node Sales)
         [HttpGet]
-        public IActionResult AdminDashboard()
+        public IActionResult AdminReports()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("AdminReports");
 
             ViewBag.ProfitKpi = _db.GetProfitKpi();
             ViewBag.NodeSales = _db.GetNodeSalesKpi();
             return View();
         }
 
-        // 7. TEXT QUERY MENU BETWEEN USERS & ADMIN
         [HttpGet]
         public IActionResult Messages()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadHeaderData();
+            LoadLayoutData("Messages");
 
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
             string role = HttpContext.Session.GetString("UserRole") ?? "";
@@ -211,6 +255,14 @@ namespace MandiDirect.Controllers
             _db.SendMessage(senderId, receiverId, subject, messageText);
             TempData["Success"] = "Message sent!";
             return RedirectToAction("Messages");
+        }
+
+        [HttpGet]
+        public IActionResult Notifications()
+        {
+            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            LoadLayoutData("Notifications");
+            return View();
         }
     }
 }

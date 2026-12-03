@@ -4,35 +4,48 @@
     DataTable orders = ViewBag.Orders as DataTable ?? new DataTable();
 }
 
-<div style="background:#fff; padding:20px; border-radius:8px;">
-    <h3 style="margin-top:0;">My Orders & Pickup Receipts</h3>
-    <table style="width:100%; border-collapse:collapse;">
-        <thead>
-            <tr style="background:#f3f4f6; text-align:left;">
-                <th style="padding:10px; border:1px solid #e5e7eb;">Order #</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Hub</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Item</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Total</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Receipt Code</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Status</th>
-                <th style="padding:10px; border:1px solid #e5e7eb;">Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (DataRow r in orders.Rows)
-            {
+<div class="page-header">
+    <h1 class="page-title">My Orders &amp; Receipts</h1>
+    <p class="page-subtitle">Track your pickup status and open any order receipt</p>
+</div>
+
+<div class="panel-card">
+    @if (orders.Rows.Count == 0)
+    {
+        <p style="margin:0; color:#6b7280;">You have not placed any orders yet. Visit <a href="/Mandi/Shop" style="color:#15803d; font-weight:600;">Browse &amp; Order Produce</a> to place your first order.</p>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
                 <tr>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">#@r["OrderID"]</td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">@r["AreaName"]</td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">@r["ProduceName"] (@r["QuantityKg"] Kg)</td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">Rs. @r["TotalAmount"]</td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;"><strong>@r["ReceiptCode"]</strong></td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">@r["PickupStatus"]</td>
-                    <td style="padding:10px; border:1px solid #e5e7eb;">
-                        <a href="/Mandi/Receipt?orderId=@r["OrderID"]" class="btn">Open Receipt</a>
-                    </td>
+                    <th>Order #</th>
+                    <th>Date</th>
+                    <th>Pickup Hub</th>
+                    <th>Item</th>
+                    <th>Total Paid</th>
+                    <th>Receipt Code</th>
+                    <th>Status</th>
+                    <th>Receipt</th>
                 </tr>
-            }
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                @foreach (DataRow r in orders.Rows)
+                {
+                    <tr>
+                        <td>#@r["OrderID"]</td>
+                        <td>@r["OrderDate"]</td>
+                        <td>@r["AreaName"]</td>
+                        <td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td>
+                        <td>Rs. @r["TotalAmount"]</td>
+                        <td><strong>@r["ReceiptCode"]</strong></td>
+                        <td><span class="tag-pill">@r["PickupStatus"]</span></td>
+                        <td>
+                            <a href="/Mandi/Receipt?orderId=@r["OrderID"]" class="btn-green">View Receipt</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
 </div>

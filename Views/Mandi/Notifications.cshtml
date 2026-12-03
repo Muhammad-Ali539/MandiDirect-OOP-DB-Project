@@ -1,0 +1,39 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable notifications = ViewBag.Notifications as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">System Notifications</h1>
+    <p class="page-subtitle">Automated low-stock alerts triggered by database inventory updates</p>
+</div>
+
+<div class="panel-card">
+    @if (notifications.Rows.Count == 0)
+    {
+        <p style="margin:0; color:#6b7280;">No inventory alerts right now.</p>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Alert #</th>
+                    <th>Notification Message</th>
+                    <th>Created At</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (DataRow n in notifications.Rows)
+                {
+                    <tr>
+                        <td>#@n["AlertID"]</td>
+                        <td>@n["Message"]</td>
+                        <td>@n["CreatedAt"]</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>

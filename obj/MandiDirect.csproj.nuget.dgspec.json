@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "F:\\Mandi Direct\\MandiDirect\\MandiDirect.csproj": {}
+    "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\MandiDirect.csproj": {}
   },
   "projects": {
-    "F:\\Mandi Direct\\MandiDirect\\MandiDirect.csproj": {
+    "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\MandiDirect.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "F:\\Mandi Direct\\MandiDirect\\MandiDirect.csproj",
+        "projectUniqueName": "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\MandiDirect.csproj",
         "projectName": "MandiDirect",
-        "projectPath": "F:\\Mandi Direct\\MandiDirect\\MandiDirect.csproj",
+        "projectPath": "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\MandiDirect.csproj",
         "packagesPath": "C:\\Users\\koki\\.nuget\\packages\\",
-        "outputPath": "F:\\Mandi Direct\\MandiDirect\\obj\\",
+        "outputPath": "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\koki\\AppData\\Roaming\\NuGet\\NuGet.Config"

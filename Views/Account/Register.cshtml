@@ -1,0 +1,88 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MandiDirect - Register</title>
+    <link rel="stylesheet" href="~/css/mandi.css" />
+</head>
+<body class="auth-page">
+    <div class="auth-brand">
+        <div class="auth-logo-box">M</div>
+        <div class="auth-brand-title">MANDI DIRECT</div>
+        <div class="auth-brand-sub">Blind Farm-to-Node Supply Chain</div>
+        <div class="auth-brand-sub">UET Lahore &bull; 2nd Semester Project</div>
+    </div>
+
+    <div class="auth-card wide">
+        <h2 class="auth-heading">New Account Registration</h2>
+
+        @if (ViewBag.Error != null)
+        {
+            <div class="msg-err">@ViewBag.Error</div>
+        }
+
+        <form method="post" action="/Account/Register">
+            <div class="form-row-2">
+                <div class="form-group">
+                    <label for="fullName">Full Name</label>
+                    <input id="fullName" type="text" name="fullName" class="input-control" placeholder="Muhammad Ali" required />
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Phone Number</label>
+                    <input id="phone" type="text" name="phone" class="input-control" placeholder="03001234567" required />
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input id="email" type="email" name="email" class="input-control" placeholder="credentials@mandi.com" required />
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input id="password" type="password" name="password" class="input-control" placeholder="Create a password" required />
+            </div>
+
+            <div class="form-group">
+                <label for="securityQuestion">Security Question</label>
+                <select id="securityQuestion" name="securityQuestion" class="input-control">
+                    <option value="What is your favorite city?">What is your favorite city?</option>
+                    <option value="What is your favorite fruit?">What is your favorite fruit?</option>
+                    <option value="What is your hometown or village?">What is your hometown or village?</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="securityAnswer">Security Answer</label>
+                <input id="securityAnswer" type="text" name="securityAnswer" class="input-control" placeholder="Your answer" required />
+            </div>
+
+            <div class="form-row-2">
+                <div class="form-group">
+                    <label for="role">Account Role</label>
+                    <select id="role" name="role" class="input-control">
+                        <option value="Customer">Customer</option>
+                        <option value="Zameendar">Zameendar (Farmer)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="cityArea">Preferred City / Hub</label>
+                    <input id="cityArea" type="text" name="cityArea" class="input-control" value="Lahore - Model Town" required />
+                </div>
+            </div>
+
+            <button type="submit" class="btn-primary">Create Account</button>
+        </form>
+
+        <div class="auth-links">
+            <div>Already have an account? <a href="/Account/Login">Sign in here</a></div>
+        </div>
+    </div>
+</body>
+</html>

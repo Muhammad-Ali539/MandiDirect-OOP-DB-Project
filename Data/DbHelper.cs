@@ -13,21 +13,38 @@ namespace MandiDirect.Data
         public DbHelper(IConfiguration config)
         {
             _connString = config.GetConnectionString("DefaultConnection")
-                ?? throw new Exception("DefaultConnection not found.");
+                ?? throw new Exception("DefaultConnection missing in appsettings.json.");
         }
 
-        private SqlConnection OpenConnection()
+        private SqlConnection OpenConn()
         {
             SqlConnection conn = new SqlConnection(_connString);
             conn.Open();
             return conn;
         }
 
-        // 1. Login
+        public void RegisterUser(string fullName, string email, string password, string phone, string role, string question, string answer, string cityArea)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("sp_RegisterUser", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+
+            cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
+            cmd.Parameters.AddWithValue("@Email", email.Trim());
+            cmd.Parameters.AddWithValue("@Password", password);
+            cmd.Parameters.AddWithValue("@Phone", phone.Trim());
+            cmd.Parameters.AddWithValue("@Role", role);
+            cmd.Parameters.AddWithValue("@SecurityQuestion", question);
+            cmd.Parameters.AddWithValue("@SecurityAnswer", answer.Trim());
+            cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
+
+            cmd.ExecuteNonQuery();
+        }
+
         public User? Login(string email, string password)
         {
-            using SqlConnection conn = OpenConnection();
-            string sql = @"SELECT UserID, FullName, Email, Phone, Role
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea
                            FROM Users WHERE Email = @Email AND Password = @Password;";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
@@ -38,7 +55,7 @@ namespace MandiDirect.Data
             if (!r.Read()) return null;
 
             string role = r["Role"].ToString() ?? "";
-            User user = role switch
+            User u = role switch
             {
                 "Admin" => new Admin(),
                 "Zameendar" => new Zameendar(),
@@ -46,29 +63,42 @@ namespace MandiDirect.Data
                 _ => new Customer()
             };
 
-            user.UserId = Convert.ToInt32(r["UserID"]);
-            user.FullName = r["FullName"].ToString() ?? "";
-            user.Email = r["Email"].ToString() ?? "";
-            user.Phone = r["Phone"].ToString() ?? "";
-            return user;
+            u.UserId = Convert.ToInt32(r["UserID"]);
+            u.FullName = r["FullName"].ToString() ?? "";
+            u.Email = r["Email"].ToString() ?? "";
+            u.Phone = r["Phone"].ToString() ?? "";
+            u.Role = role;
+            u.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town";
+            return u;
         }
 
-        // 2. Forgot Password - Step A: Get Security Question
+        public void UpdateProfile(int userId, string fullName, string phone, string cityArea)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"UPDATE Users
+                           SET FullName = @FullName, Phone = @Phone, CityArea = @CityArea
+                           WHERE UserID = @UserID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
+            cmd.Parameters.AddWithValue("@Phone", phone.Trim());
+            cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
+            cmd.ExecuteNonQuery();
+        }
+
         public string? GetSecurityQuestion(string email)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = "SELECT SecurityQuestion FROM Users WHERE Email = @Email;";
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
             return cmd.ExecuteScalar()?.ToString();
         }
 
-        // 3. Forgot Password - Step B: Verify Answer & Update Password
         public bool ResetPassword(string email, string answer, string newPassword)
         {
-            using SqlConnection conn = OpenConnection();
-            string sql = @"UPDATE Users
-                           SET Password = @NewPassword
+            using SqlConnection conn = OpenConn();
+            string sql = @"UPDATE Users SET Password = @NewPassword
                            WHERE Email = @Email AND LOWER(SecurityAnswer) = LOWER(@Answer);";
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
@@ -77,10 +107,9 @@ namespace MandiDirect.Data
             return cmd.ExecuteNonQuery() > 0;
         }
 
-        // 4. Get Produce with Images at CityNode
-        public DataTable GetProduceAtNode(int nodeId, int categoryId = 0)
+        public DataTable SearchProduce(int nodeId, int categoryId)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, c.CategoryName,
                                   pp.RetailPricePerKg, ni.AvailableKg
                            FROM NodeInventory ni
@@ -89,13 +118,11 @@ namespace MandiDirect.Data
                            JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
                            WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0";
 
-            if (categoryId > 0)
-                sql += " AND p.CategoryID = @CategoryID";
+            if (categoryId > 0) sql += " AND p.CategoryID = @CategoryID";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@NodeID", nodeId);
-            if (categoryId > 0)
-                cmd.Parameters.AddWithValue("@CategoryID", categoryId);
+            if (categoryId > 0) cmd.Parameters.AddWithValue("@CategoryID", categoryId);
 
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
@@ -103,10 +130,31 @@ namespace MandiDirect.Data
             return dt;
         }
 
-        // 5. Place Order -> returns OrderID and ReceiptCode
+        public DataTable SearchProduce(int nodeId, string keyword)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, c.CategoryName,
+                                  pp.RetailPricePerKg, ni.AvailableKg
+                           FROM NodeInventory ni
+                           JOIN Produce p ON ni.ProduceID = p.ProduceID
+                           JOIN Categories c ON p.CategoryID = c.CategoryID
+                           JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
+                           WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0
+                             AND (p.ProduceName LIKE @Kw OR c.CategoryName LIKE @Kw);";
+
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@NodeID", nodeId);
+            cmd.Parameters.AddWithValue("@Kw", "%" + keyword.Trim() + "%");
+
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
         public (int OrderId, string ReceiptCode) PlaceOrder(int customerId, int nodeId, int produceId, decimal qtyKg, string paymentMethod)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_PlaceOrder", conn);
             cmd.CommandType = CommandType.StoredProcedure;
 
@@ -122,14 +170,12 @@ namespace MandiDirect.Data
             cmd.Parameters.Add(codeParam);
 
             cmd.ExecuteNonQuery();
-
             return (Convert.ToInt32(orderIdParam.Value), codeParam.Value?.ToString() ?? "");
         }
 
-        // 6. Get Full Receipt Details for separate Receipt Page
         public DataRow? GetReceiptDetails(int orderId)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount,
                                   u.FullName AS CustomerName,
                                   cn.CityName, cn.AreaName,
@@ -153,14 +199,11 @@ namespace MandiDirect.Data
             return dt.Rows.Count > 0 ? dt.Rows[0] : null;
         }
 
-        // 7. Customer's Separate Order History
         public DataTable GetCustomerOrders(int customerId)
         {
-            using SqlConnection conn = OpenConnection();
-            string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount,
-                                  cn.CityName, cn.AreaName,
-                                  p.ProduceName, oi.QuantityKg,
-                                  d.ReceiptCode, d.PickupStatus
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount, cn.AreaName,
+                                  p.ProduceName, oi.QuantityKg, d.ReceiptCode, d.PickupStatus
                            FROM Orders o
                            JOIN CityNodes cn ON o.NodeID = cn.NodeID
                            JOIN OrderItems oi ON o.OrderID = oi.OrderID
@@ -177,13 +220,11 @@ namespace MandiDirect.Data
             return dt;
         }
 
-        // 8. Zameendar Submit Batch & View Batches
         public void AddSupplyBatch(int zameendarId, int nodeId, int produceId, decimal suppliedKg, DateTime harvestDate, DateTime expiryDate)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = @"INSERT INTO SupplyBatches (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
                            VALUES (@ZameendarID, @NodeID, @ProduceID, @SuppliedKg, @HarvestDate, @ExpiryDate, 'Pending');";
-
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@ZameendarID", zameendarId);
             cmd.Parameters.AddWithValue("@NodeID", nodeId);
@@ -196,7 +237,7 @@ namespace MandiDirect.Data
 
         public DataTable GetSupplyBatches()
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = @"SELECT sb.BatchID, u.FullName AS FarmerName, cn.AreaName,
                                   p.ProduceName, sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status
                            FROM SupplyBatches sb
@@ -212,7 +253,7 @@ namespace MandiDirect.Data
 
         public void ApproveBatch(int batchId)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_ApproveBatch", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@BatchID", batchId);
@@ -221,7 +262,7 @@ namespace MandiDirect.Data
 
         public void VerifyReceipt(string receiptCode, int nodeId)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_VerifyReceipt", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@ReceiptCode", receiptCode.Trim().ToUpper());
@@ -229,21 +270,19 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        // 9. Notifications (Low Stock Alerts)
         public DataTable GetNotifications()
         {
-            using SqlConnection conn = OpenConnection();
-            string sql = "SELECT TOP 5 AlertID, Message, CreatedAt FROM InventoryAlerts ORDER BY AlertID DESC;";
+            using SqlConnection conn = OpenConn();
+            string sql = "SELECT AlertID, Message, CreatedAt FROM InventoryAlerts ORDER BY AlertID DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
         }
 
-        // 10. Text Query Menu between Users and Admin
         public DataTable GetUserMessages(int userId, string role)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = role == "Admin"
                 ? @"SELECT m.MessageID, s.FullName AS SenderName, s.UserID AS SenderID, r.FullName AS ReceiverName,
                            m.Subject, m.MessageText, m.SentAt
@@ -269,7 +308,7 @@ namespace MandiDirect.Data
 
         public void SendMessage(int senderId, int receiverId, string subject, string messageText)
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = @"INSERT INTO SupportMessages (SenderID, ReceiverID, Subject, MessageText)
                            VALUES (@SenderID, @ReceiverID, @Subject, @MessageText);";
             using SqlCommand cmd = new SqlCommand(sql, conn);
@@ -280,10 +319,9 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        // 11. Admin KPIs
         public (decimal Revenue, decimal FarmCost, decimal NetProfit) GetProfitKpi()
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = "SELECT TotalRevenue, TotalFarmCost, NetProfit FROM vw_KPI_Profit;";
             using SqlCommand cmd = new SqlCommand(sql, conn);
             using SqlDataReader r = cmd.ExecuteReader();
@@ -293,7 +331,7 @@ namespace MandiDirect.Data
 
         public DataTable GetNodeSalesKpi()
         {
-            using SqlConnection conn = OpenConnection();
+            using SqlConnection conn = OpenConn();
             string sql = "SELECT NodeID, CityName, AreaName, TotalOrders, TotalSales FROM vw_KPI_NodeSales;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();

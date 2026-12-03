@@ -7,34 +7,35 @@ namespace MandiDirect.Models
         public string Email { get; set; } = "";
         public string Phone { get; set; } = "";
         public string Role { get; set; } = "";
+        public string CityArea { get; set; } = "Lahore - Model Town";
 
         public virtual string GetHomePage()
         {
-            return "/Account/Login";
+            return "/Mandi/Dashboard";
         }
     }
 
     public class Admin : User
     {
         public Admin() { Role = "Admin"; }
-        public override string GetHomePage() => "/Mandi/AdminDashboard";
+        public override string GetHomePage() => "/Mandi/Dashboard";
     }
 
     public class Zameendar : User
     {
         public Zameendar() { Role = "Zameendar"; }
-        public override string GetHomePage() => "/Mandi/ZameendarDashboard";
+        public override string GetHomePage() => "/Mandi/Dashboard";
     }
 
     public class NodeManager : User
     {
         public NodeManager() { Role = "NodeManager"; }
-        public override string GetHomePage() => "/Mandi/NodeManagerDashboard";
+        public override string GetHomePage() => "/Mandi/Dashboard";
     }
 
     public class Customer : User
     {
         public Customer() { Role = "Customer"; }
-        public override string GetHomePage() => "/Mandi/CustomerDashboard";
+        public override string GetHomePage() => "/Mandi/Dashboard";
     }
 }

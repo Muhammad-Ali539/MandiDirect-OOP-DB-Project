@@ -1,0 +1,82 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">My Harvest Batches</h1>
+    <p class="page-subtitle">Supply fresh produce directly to City Hubs (your identity stays hidden from customers)</p>
+</div>
+
+<div class="two-col-grid">
+    <div class="panel-card">
+        <h2 class="panel-title">Submit New Harvest Batch</h2>
+        <form method="post" action="/Mandi/AddBatch">
+            <div class="form-group">
+                <label for="nodeId">Destination City Hub</label>
+                <select id="nodeId" name="nodeId" class="input-control">
+                    <option value="1">Lahore - Model Town Hub</option>
+                    <option value="2">Lahore - Johar Town Hub</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="produceId">Produce Item</label>
+                <select id="produceId" name="produceId" class="input-control">
+                    <option value="1">Fresh Potatoes</option>
+                    <option value="2">Organic Spinach</option>
+                    <option value="3">Sargodha Kinnow</option>
+                    <option value="4">Red Tomatoes</option>
+                    <option value="5">Red Onions</option>
+                    <option value="6">Fresh Bananas</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="suppliedKg">Quantity (Kg)</label>
+                <input id="suppliedKg" type="number" step="0.5" min="1" name="suppliedKg" value="50" class="input-control" required />
+            </div>
+
+            <div class="form-row-2">
+                <div class="form-group">
+                    <label for="harvestDate">Harvest Date</label>
+                    <input id="harvestDate" type="date" name="harvestDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="input-control" required />
+                </div>
+                <div class="form-group">
+                    <label for="expiryDate">Expiry Date</label>
+                    <input id="expiryDate" type="date" name="expiryDate" value="@DateTime.Today.AddDays(5).ToString("yyyy-MM-dd")" class="input-control" required />
+                </div>
+            </div>
+
+            <button type="submit" class="btn-primary">Submit Batch to Hub</button>
+        </form>
+    </div>
+
+    <div class="panel-card">
+        <h2 class="panel-title">Submitted Batches</h2>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Batch #</th>
+                    <th>Hub</th>
+                    <th>Produce</th>
+                    <th>Weight</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (DataRow b in batches.Rows)
+                {
+                    <tr>
+                        <td>#@b["BatchID"]</td>
+                        <td>@b["AreaName"]</td>
+                        <td>@b["ProduceName"]</td>
+                        <td>@b["SuppliedKg"] Kg</td>
+                        <td><span class="tag-pill">@b["Status"]</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

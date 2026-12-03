@@ -1,0 +1,87 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    int nodeId = ViewBag.NodeId ?? 1;
+    int categoryId = ViewBag.CategoryId ?? 0;
+    string keyword = ViewBag.Keyword ?? "";
+    DataTable produce = ViewBag.Produce as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Browse &amp; Order Fresh Produce</h1>
+    <p class="page-subtitle">Search by produce name, filter by category, and pick up from your selected City Hub</p>
+</div>
+
+<div class="panel-card">
+    <form method="get" action="/Mandi/Shop" style="display:flex; flex-wrap:wrap; gap:10px; align-items:end;">
+        <div style="min-width:200px;">
+            <label for="nodeId">City Pickup Hub</label>
+            <select id="nodeId" name="nodeId" class="input-control">
+                <option value="1" selected="@(nodeId == 1)">Lahore - Model Town Hub</option>
+                <option value="2" selected="@(nodeId == 2)">Lahore - Johar Town Hub</option>
+            </select>
+        </div>
+
+        <div style="min-width:180px;">
+            <label for="categoryId">Category</label>
+            <select id="categoryId" name="categoryId" class="input-control">
+                <option value="0" selected="@(categoryId == 0)">All Categories</option>
+                <option value="1" selected="@(categoryId == 1)">Root Vegetables</option>
+                <option value="2" selected="@(categoryId == 2)">Leafy Vegetables</option>
+                <option value="3" selected="@(categoryId == 3)">Seasonal Fruits</option>
+            </select>
+        </div>
+
+        <div style="flex:1; min-width:220px;">
+            <label for="keyword">Search Produce</label>
+            <input id="keyword" type="text" name="keyword" value="@keyword" class="input-control" placeholder="Search by name or category (e.g., Potatoes, Kinnow)..." />
+        </div>
+
+        <div>
+            <button type="submit" class="btn-green" style="padding:10px 18px;">Search</button>
+        </div>
+    </form>
+</div>
+
+@if (produce.Rows.Count == 0)
+{
+    <div class="panel-card">
+        <p style="margin:0; color:#6b7280;">No produce found matching your search at this hub.</p>
+    </div>
+}
+else
+{
+    <div class="produce-grid">
+        @foreach (DataRow r in produce.Rows)
+        {
+            <div class="produce-card">
+                <img src="@r["ImageUrl"]" alt="@r["ProduceName"]" class="produce-img" />
+                <div class="produce-body">
+                    <span class="tag-pill">@r["CategoryName"]</span>
+                    <h3 style="margin:8px 0 4px 0; font-size:17px;">@r["ProduceName"]</h3>
+                    <div style="color:#15803d; font-weight:700; font-size:16px; margin-bottom:4px;">
+                        Rs. @r["RetailPricePerKg"] / Kg
+                    </div>
+                    <div style="font-size:12px; color:#6b7280; margin-bottom:12px;">
+                        Available Stock: <strong>@r["AvailableKg"] Kg</strong>
+                    </div>
+
+                    <form method="post" action="/Mandi/PlaceOrder">
+                        <input type="hidden" name="nodeId" value="@nodeId" />
+                        <input type="hidden" name="produceId" value="@r["ProduceID"]" />
+
+                        <div style="display:flex; gap:8px; margin-bottom:10px;">
+                            <input type="number" step="0.5" min="0.5" max="@r["AvailableKg"]" name="qtyKg" value="1" class="input-control" style="width:85px;" required />
+                            <select name="paymentMethod" class="input-control">
+                                <option value="Card">Card</option>
+                                <option value="MobileWallet">Mobile Wallet</option>
+                            </select>
+                        </div>
+
+                        <button type="submit" class="btn-primary">Order &amp; Generate Receipt</button>
+                    </form>
+                </div>
+            </div>
+        }
+    </div>
+}

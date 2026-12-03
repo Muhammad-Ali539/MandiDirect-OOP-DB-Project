@@ -1,50 +1,76 @@
-﻿<!DOCTYPE html>
+﻿@using System.Data
+@{
+    string userName = ViewBag.UserName ?? "User";
+    string userRole = ViewBag.UserRole ?? "Customer";
+    string activePage = ViewBag.ActivePage ?? "Dashboard";
+    DataTable notifications = ViewBag.Notifications as DataTable ?? new DataTable();
+    int alertCount = notifications.Rows.Count;
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - MandiDirect</title>
-    <script type="importmap"></script>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/MandiDirect.styles.css" asp-append-version="true" />
+    <title>MandiDirect - @activePage</title>
+    <link rel="stylesheet" href="~/css/mandi.css" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container-fluid">
-                <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">MandiDirect</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-                        </li>
-                    </ul>
+    <div class="app-shell">
+        <!-- Left Sidebar -->
+        <aside class="sidebar">
+            <div>
+                <div class="sidebar-brand">
+                    <img src="~/images/mandi-logo.png" alt="MandiDirect Logo" class="sidebar-logo-img" />
+                    <div class="sidebar-brand-text">Mandi Direct</div>
                 </div>
+
+                <nav class="nav-list">
+                    <a href="/Mandi/Dashboard" class="nav-item @(activePage == "Dashboard" ? "active" : "")">Dashboard</a>
+                    <a href="/Mandi/Profile" class="nav-item @(activePage == "Profile" ? "active" : "")">My Profile</a>
+
+                    @if (userRole == "Customer")
+                    {
+                        <a href="/Mandi/Shop" class="nav-item @(activePage == "Shop" ? "active" : "")">Browse &amp; Order Produce</a>
+                        <a href="/Mandi/MyOrders" class="nav-item @(activePage == "MyOrders" ? "active" : "")">My Orders &amp; Receipts</a>
+                    }
+                    else if (userRole == "Zameendar")
+                    {
+                        <a href="/Mandi/SupplyBatches" class="nav-item @(activePage == "SupplyBatches" ? "active" : "")">My Harvest Batches</a>
+                    }
+                    else if (userRole == "NodeManager")
+                    {
+                        <a href="/Mandi/NodeOperations" class="nav-item @(activePage == "NodeOperations" ? "active" : "")">Hub Pickup &amp; Batches</a>
+                    }
+                    else if (userRole == "Admin")
+                    {
+                        <a href="/Mandi/AdminReports" class="nav-item @(activePage == "AdminReports" ? "active" : "")">Hub Sales &amp; KPIs</a>
+                    }
+
+                    <a href="/Mandi/Messages" class="nav-item @(activePage == "Messages" ? "active" : "")">Messages (Admin Query)</a>
+                    <a href="/Mandi/Notifications" class="nav-item @(activePage == "Notifications" ? "active" : "")">
+                        Notifications (@alertCount)
+                    </a>
+                </nav>
             </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
+
+            <div class="sidebar-bottom">
+                <a href="/Account/Logout" class="nav-item logout-link">Logout</a>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main class="main-content">
+            @if (TempData["Success"] != null)
+            {
+                <div class="msg-ok">@TempData["Success"]</div>
+            }
+            @if (TempData["Error"] != null)
+            {
+                <div class="msg-err">@TempData["Error"]</div>
+            }
+
             @RenderBody()
         </main>
     </div>
-
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - MandiDirect - <a asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-        </div>
-    </footer>
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
-    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

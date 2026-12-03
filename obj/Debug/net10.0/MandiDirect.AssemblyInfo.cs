@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("MandiDirect")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+2ea0f755c06b6ddae1ad2bf9ca61f931e7ca381c")]
 [assembly: System.Reflection.AssemblyProductAttribute("MandiDirect")]
 [assembly: System.Reflection.AssemblyTitleAttribute("MandiDirect")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

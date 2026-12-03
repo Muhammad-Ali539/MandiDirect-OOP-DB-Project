@@ -1,0 +1,75 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Hub Pickup &amp; Batch Operations</h1>
+    <p class="page-subtitle">Verify customer pickup receipts and approve incoming farmer harvest batches</p>
+</div>
+
+<div class="two-col-grid">
+    <div class="panel-card">
+        <h2 class="panel-title">Verify Customer Pickup Code</h2>
+        <form method="post" action="/Mandi/VerifyReceipt">
+            <div class="form-group">
+                <label for="nodeId">City Hub</label>
+                <select id="nodeId" name="nodeId" class="input-control">
+                    <option value="1">Lahore - Model Town Hub</option>
+                    <option value="2">Lahore - Johar Town Hub</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="receiptCode">6-Character Receipt Code</label>
+                <input id="receiptCode" type="text" name="receiptCode" maxlength="10" class="input-control" placeholder="e.g. A1B2C3" required />
+            </div>
+
+            <button type="submit" class="btn-primary">Verify &amp; Hand Over Order</button>
+        </form>
+    </div>
+
+    <div class="panel-card">
+        <h2 class="panel-title">Approve Incoming Farmer Batch</h2>
+        <form method="post" action="/Mandi/ApproveBatch">
+            <div class="form-group">
+                <label for="batchId">Pending Batch ID</label>
+                <input id="batchId" type="number" min="1" name="batchId" value="1" class="input-control" required />
+            </div>
+
+            <button type="submit" class="btn-primary">Approve &amp; Add to Hub Stock</button>
+        </form>
+    </div>
+</div>
+
+<div class="panel-card">
+    <h2 class="panel-title">All Incoming Harvest Batches</h2>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Batch #</th>
+                <th>Farmer</th>
+                <th>Hub</th>
+                <th>Produce</th>
+                <th>Weight</th>
+                <th>Expiry</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (DataRow b in batches.Rows)
+            {
+                <tr>
+                    <td>#@b["BatchID"]</td>
+                    <td>@b["FarmerName"]</td>
+                    <td>@b["AreaName"]</td>
+                    <td>@b["ProduceName"]</td>
+                    <td>@b["SuppliedKg"] Kg</td>
+                    <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
+                    <td><span class="tag-pill">@b["Status"]</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
