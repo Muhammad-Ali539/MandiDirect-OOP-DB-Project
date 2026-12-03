@@ -1,4 +1,4 @@
-# MandiDirect — Blind Farm-to-Node Supply Chain System
+# MandiDirect — Farm to Node Supply Chain System
 
 **Course:** Object-Oriented Programming & Database Systems (2nd Semester Project)  
 **Institution:** Department of Data Science, UET Lahore  
