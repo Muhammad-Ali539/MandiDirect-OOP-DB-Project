@@ -273,4 +273,4 @@ F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\refint\MandiDirect.
 F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\MandiDirect.pdb
 F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\MandiDirect.genruntimeconfig.cache
 F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\ref\MandiDirect.dll
-F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\compressed\ki6bi7j58h-{0}-y731gf2ot0-y731gf2ot0.gz
+F:\Mandi Direct\MandiDirect-OOP-DB-Project\obj\Debug\net10.0\compressed\ki6bi7j58h-{0}-bgandpfamm-bgandpfamm.gz
