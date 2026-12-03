@@ -1,0 +1,90 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable categories = ViewBag.Categories as DataTable ?? new DataTable();
+    DataTable requests = ViewBag.Requests as DataTable ?? new DataTable();
+    int pendingCount = ViewBag.PendingRequestCount ?? 0;
+}
+
+<div class="page-header">
+    <h1 class="page-title">Request New Produce</h1>
+    <p class="page-subtitle">Suggest a fruit or vegetable for the MandiDirect catalog. Admin approval is required before it can be supplied.</p>
+</div>
+
+<div class="two-col-grid">
+    <div class="panel-card">
+        <h2 class="panel-title">New Produce Request (@pendingCount/5 pending)</h2>
+        @if (pendingCount >= 5)
+        {
+            <p>You already have 5 requests awaiting review. Wait for Admin to approve or reject one before submitting another.</p>
+        }
+        else
+        {
+            <form method="post" action="/Mandi/SubmitProductRequest">
+                @Html.AntiForgeryToken()
+                <div class="form-group">
+                    <label for="produceName">Fruit or Vegetable Name</label>
+                    <input id="produceName" name="produceName" class="input-control" maxlength="80" required />
+                </div>
+                <div class="form-group">
+                    <label for="categoryId">Category</label>
+                    <select id="categoryId" name="categoryId" class="input-control" required>
+                        @foreach (DataRow category in categories.Rows)
+                        {
+                            <option value="@category["CategoryID"]">@category["CategoryName"]</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="imageUrl">Image URL</label>
+                    <input id="imageUrl" name="imageUrl" type="url" class="input-control" maxlength="300" placeholder="https://example.com/produce.jpg" required />
+                    <small>Use a direct public image URL.</small>
+                </div>
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea id="description" name="description" rows="3" maxlength="500" class="input-control" required></textarea>
+                </div>
+                <div class="form-row-2">
+                    <div class="form-group">
+                        <label for="farmPricePerKg">Farm Price per Kg (Rs.)</label>
+                        <input id="farmPricePerKg" name="farmPricePerKg" type="number" step="0.01" min="0.01" class="input-control" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="retailPricePerKg">Suggested Retail Price per Kg (Rs.)</label>
+                        <input id="retailPricePerKg" name="retailPricePerKg" type="number" step="0.01" min="0.02" class="input-control" required />
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary">Send Request to Admin</button>
+            </form>
+        }
+    </div>
+
+    <div class="panel-card">
+        <h2 class="panel-title">My Produce Requests</h2>
+        @if (requests.Rows.Count == 0)
+        {
+            <p>No produce requests submitted yet.</p>
+        }
+        else
+        {
+            @foreach (DataRow request in requests.Rows)
+            {
+                <div style="border:1px solid #e5e7eb; border-radius:8px; padding:14px; margin-bottom:12px;">
+                    <div style="display:flex; gap:12px; align-items:center;">
+                        <img src="@request["ImageUrl"]" alt="@request["ProduceName"]" style="width:72px;height:72px;object-fit:cover;border-radius:8px;" />
+                        <div>
+                            <strong>@request["ProduceName"]</strong><br />
+                            <span class="tag-pill">@request["Status"]</span>
+                        </div>
+                    </div>
+                    <p>@request["Description"]</p>
+                    <small>@request["CategoryName"] · Farm Rs. @request["FarmPricePerKg"]/Kg · Retail Rs. @request["RetailPricePerKg"]/Kg</small>
+                    @if (request["AdminNote"] != DBNull.Value && !string.IsNullOrWhiteSpace(request["AdminNote"].ToString()))
+                    {
+                        <p><strong>Admin note:</strong> @request["AdminNote"]</p>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>

@@ -1,0 +1,51 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable requests = ViewBag.Requests as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Produce Requests</h1>
+    <p class="page-subtitle">Review farmer suggestions before adding them to the shared catalog.</p>
+</div>
+
+<div class="panel-card">
+    @if (requests.Rows.Count == 0)
+    {
+        <p>No produce requests have been submitted.</p>
+    }
+    else
+    {
+        @foreach (DataRow request in requests.Rows)
+        {
+            <div style="border:1px solid #e5e7eb; border-radius:10px; padding:16px; margin-bottom:14px;">
+                <div style="display:flex; gap:16px; align-items:flex-start;">
+                    <img src="@request["ImageUrl"]" alt="@request["ProduceName"]" style="width:110px;height:110px;object-fit:cover;border-radius:8px;" />
+                    <div style="flex:1;">
+                        <h2 style="margin:0 0 6px;">@request["ProduceName"] <span class="tag-pill">@request["Status"]</span></h2>
+                        <p><strong>Farmer:</strong> @request["FarmerName"] · <strong>Category:</strong> @request["CategoryName"]</p>
+                        <p>@request["Description"]</p>
+                        <p>Farm price: Rs. @request["FarmPricePerKg"]/Kg · Suggested retail: Rs. @request["RetailPricePerKg"]/Kg</p>
+                        @if (request["Status"].ToString() == "Pending")
+                        {
+                            <form method="post" action="/Mandi/ReviewProductRequest">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="requestId" value="@request["RequestID"]" />
+                                <div class="form-group">
+                                    <label for="note-@request["RequestID"]">Note for farmer (optional)</label>
+                                    <input id="note-@request["RequestID"]" name="adminNote" maxlength="300" class="input-control" />
+                                </div>
+                                <button type="submit" name="approve" value="true" class="btn-green">Approve &amp; Add to Market</button>
+                                <button type="submit" name="approve" value="false" class="btn-primary" style="background:#dc2626;">Reject Request</button>
+                            </form>
+                        }
+                        else if (request["AdminNote"] != DBNull.Value && !string.IsNullOrWhiteSpace(request["AdminNote"].ToString()))
+                        {
+                            <p><strong>Admin note:</strong> @request["AdminNote"]</p>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>

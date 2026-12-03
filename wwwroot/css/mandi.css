@@ -2,6 +2,14 @@
     box-sizing: border-box;
 }
 
+@font-face {
+    font-family: 'Manrope';
+    font-style: normal;
+    font-weight: 400 800;
+    font-display: swap;
+    src: url('../fonts/manrope-latin.woff2') format('woff2');
+}
+
 body {
     margin: 0;
     font-family: 'Segoe UI', Arial, sans-serif;
@@ -13,6 +21,7 @@ body {
 .auth-page {
     min-height: 100vh;
     position: relative;
+    font-family: 'Manrope', 'Segoe UI', Arial, sans-serif;
     background-color: #f0fdf4;
     background-image:
         linear-gradient(rgba(240, 253, 244, 0.88), rgba(220, 252, 231, 0.88)),

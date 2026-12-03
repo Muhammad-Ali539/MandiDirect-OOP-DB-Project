@@ -1,8 +1,12 @@
+@using System.Data
 @{
     Layout = null;
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
+    string selectedCityArea = ViewBag.CityArea ?? "";
+    string email = ViewBag.Email ?? "";
 }
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,9 +16,9 @@
 <body class="auth-page">
     <div class="auth-brand">
         <div class="auth-logo-box">M</div>
-        <div class="auth-brand-title">MANDI DIRECT</div>
-        <div class="auth-brand-sub">Blind Farm-to-Node Supply Chain</div>
-        <div class="auth-brand-sub">UET Lahore &bull; 2nd Semester Project</div>
+        <div class="auth-brand-title">Mandi Direct</div>
+        <div class="auth-brand-sub"></div>
+        <div class="auth-brand-sub"></div>
     </div>
 
     <div class="auth-card wide">
@@ -24,23 +28,28 @@
         {
             <div class="msg-err">@ViewBag.Error</div>
         }
+        @if (ViewBag.EmailAlreadyExists == true)
+        {
+            <script>alert('This email address is already registered. Please sign in or use another email.');</script>
+        }
 
         <form method="post" action="/Account/Register">
+            @Html.AntiForgeryToken()
             <div class="form-row-2">
                 <div class="form-group">
                     <label for="fullName">Full Name</label>
-                    <input id="fullName" type="text" name="fullName" class="input-control" placeholder="Muhammad Ali" required />
+                    <input id="fullName" type="text" name="fullName" class="input-control" placeholder="" required />
                 </div>
 
                 <div class="form-group">
                     <label for="phone">Phone Number</label>
-                    <input id="phone" type="text" name="phone" class="input-control" placeholder="03001234567" required />
+                    <input id="phone" type="text" name="phone" class="input-control" placeholder="" required />
                 </div>
             </div>
 
             <div class="form-group">
                 <label for="email">Email Address</label>
-                <input id="email" type="email" name="email" class="input-control" placeholder="credentials@mandi.com" required />
+                <input id="email" type="email" name="email" class="input-control" value="@email" placeholder="credentials@mandi.com" required />
             </div>
 
             <div class="form-group">
@@ -72,8 +81,16 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="cityArea">Preferred City / Hub</label>
-                    <input id="cityArea" type="text" name="cityArea" class="input-control" value="Lahore - Model Town" required />
+                    <label for="cityArea">Preferred Pickup Hub</label>
+                    <select id="cityArea" name="cityArea" class="input-control" required>
+                        @foreach (DataRow node in cityNodes.Rows)
+                        {
+                            string nodeArea = $"{node["CityName"]} - {node["AreaName"]}";
+                            <option value="@nodeArea" selected="@(string.Equals(selectedCityArea, nodeArea, StringComparison.OrdinalIgnoreCase) ? "selected" : null)">
+                                @nodeArea · @node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"]
+                            </option>
+                        }
+                    </select>
                 </div>
             </div>
 
@@ -81,7 +98,10 @@
         </form>
 
         <div class="auth-links">
-            <div>Already have an account? <a href="/Account/Login">Sign in here</a></div>
+            <div>
+                <span>Already have an account?</span>
+                <a href="/Account/Login">Sign in here</a>
+            </div>
         </div>
     </div>
 </body>

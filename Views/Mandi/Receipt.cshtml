@@ -2,20 +2,45 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataRow r = ViewBag.Receipt;
+    string status = r["PickupStatus"].ToString() ?? "";
+    string statusLabel = status == "Collected" ? "Completed"
+        : status == "ReadyForPickup" ? "Ready for Pickup"
+        : status;
+    string paymentMethod = r["PaymentMethod"].ToString() == "MobileWallet"
+        ? "Mobile Wallet (demo)"
+        : "Card (demo)";
 }
 
 <div class="page-header">
     <h1 class="page-title">Digital Pickup Receipt</h1>
-    <p class="page-subtitle">Present this 6-character receipt code at your City Hub counter</p>
+    <p class="page-subtitle">Your order status and payment details. Present the pickup code only while the order is ready for pickup.</p>
 </div>
 
 <div class="panel-card" style="max-width:500px; border:2px dashed #16a34a;">
-    <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:16px; text-align:center; margin-bottom:18px;">
-        <div style="font-size:12px; font-weight:700; color:#15803d;">PICKUP RECEIPT CODE</div>
-        <div style="font-size:32px; font-weight:800; letter-spacing:5px; color:#14532d; margin-top:4px;">
-            @r["ReceiptCode"]
+    @if (status == "ReadyForPickup")
+    {
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:16px; text-align:center; margin-bottom:18px;">
+            <div style="font-size:12px; font-weight:700; color:#15803d;">PICKUP RECEIPT CODE</div>
+            <div style="font-size:32px; font-weight:800; letter-spacing:5px; color:#14532d; margin-top:4px;">
+                @r["ReceiptCode"]
+            </div>
         </div>
-    </div>
+    }
+    else if (status == "Collected")
+    {
+        <div class="msg-ok">
+            Pickup completed
+            @if (r["CollectedAt"] != DBNull.Value)
+            {
+                <span> on @Convert.ToDateTime(r["CollectedAt"]).ToString("dd MMM yyyy h:mm tt")</span>
+            }
+            . This receipt code has already been used.
+        </div>
+    }
+    else
+    {
+        <div class="msg-err">This order was cancelled. Do not use its pickup code.</div>
+    }
 
     <table class="data-table" style="margin-bottom:18px;">
         <tr><th>Order ID</th><td>#@r["OrderID"]</td></tr>
@@ -24,8 +49,11 @@
         <tr><th>Pickup Hub</th><td>@r["CityName"] - @r["AreaName"]</td></tr>
         <tr><th>Item</th><td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td></tr>
         <tr><th>Rate</th><td>Rs. @r["UnitPrice"] / Kg</td></tr>
-        <tr><th>Total Paid</th><td><strong>Rs. @r["TotalAmount"]</strong> (@r["PaymentMethod"])</td></tr>
-        <tr><th>Pickup Status</th><td><span class="tag-pill">@r["PickupStatus"]</span></td></tr>
+        <tr><th>Order Total</th><td><strong>Rs. @r["TotalAmount"]</strong></td></tr>
+        <tr><th>Payment Method</th><td>@paymentMethod</td></tr>
+        <tr><th>Demo Payment Record</th><td>Rs. @r["AmountPaid"] · @Convert.ToDateTime(r["PaidAt"]).ToString("dd MMM yyyy h:mm tt")</td></tr>
+        <tr><th>Payment Note</th><td>@(status == "Cancelled" ? "Order cancelled. This project did not charge or refund real money." : "Payment is simulated for this project; no real money was processed.")</td></tr>
+        <tr><th>Order Status</th><td><span class="tag-pill">@statusLabel</span></td></tr>
     </table>
 
     <div style="display:flex; gap:10px;">

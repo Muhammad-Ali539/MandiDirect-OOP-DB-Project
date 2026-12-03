@@ -25,28 +25,30 @@
                 </div>
 
                 <nav class="nav-list">
-                    <a href="/Mandi/Dashboard" class="nav-item @(activePage == "Dashboard" ? "active" : "")">Dashboard</a>
-                    <a href="/Mandi/Profile" class="nav-item @(activePage == "Profile" ? "active" : "")">My Profile</a>
+                    <a href="/Mandi/Dashboard" class="nav-item @(activePage == "Dashboard" ? "active" : "")">Overview</a>
+                    <a href="/Mandi/Profile" class="nav-item @(activePage == "Profile" ? "active" : "")">Account Details</a>
 
                     @if (userRole == "Customer")
                     {
-                        <a href="/Mandi/Shop" class="nav-item @(activePage == "Shop" ? "active" : "")">Browse &amp; Order Produce</a>
-                        <a href="/Mandi/MyOrders" class="nav-item @(activePage == "MyOrders" ? "active" : "")">My Orders &amp; Receipts</a>
+                        <a href="/Mandi/Shop" class="nav-item @(activePage == "Shop" ? "active" : "")">Fresh Produce Market</a>
+                        <a href="/Mandi/MyOrders" class="nav-item @(activePage == "MyOrders" ? "active" : "")">Purchase &amp; Pickups</a>
                     }
                     else if (userRole == "Zameendar")
                     {
-                        <a href="/Mandi/SupplyBatches" class="nav-item @(activePage == "SupplyBatches" ? "active" : "")">My Harvest Batches</a>
+                        <a href="/Mandi/SupplyBatches" class="nav-item @(activePage == "SupplyBatches" ? "active" : "")">Farm Supply Batches</a>
+                        <a href="/Mandi/ProductRequests" class="nav-item @(activePage == "ProductRequests" ? "active" : "")">Request New Produce</a>
                     }
                     else if (userRole == "NodeManager")
                     {
-                        <a href="/Mandi/NodeOperations" class="nav-item @(activePage == "NodeOperations" ? "active" : "")">Hub Pickup &amp; Batches</a>
+                        <a href="/Mandi/NodeOperations" class="nav-item @(activePage == "NodeOperations" ? "active" : "")">Pickup Desk &amp; Stock</a>
                     }
                     else if (userRole == "Admin")
                     {
-                        <a href="/Mandi/AdminReports" class="nav-item @(activePage == "AdminReports" ? "active" : "")">Hub Sales &amp; KPIs</a>
+                        <a href="/Mandi/AdminReports" class="nav-item @(activePage == "AdminReports" ? "active" : "")">Market Reports &amp; Orders</a>
+                        <a href="/Mandi/AdminProductRequests" class="nav-item @(activePage == "AdminProductRequests" ? "active" : "")">Produce Approvals</a>
                     }
 
-                    <a href="/Mandi/Messages" class="nav-item @(activePage == "Messages" ? "active" : "")">Messages (Admin Query)</a>
+                    <a href="/Mandi/Messages" class="nav-item @(activePage == "Messages" ? "active" : "")">Support Centre</a>
                     <a href="/Mandi/Notifications" class="nav-item @(activePage == "Notifications" ? "active" : "")">
                         Notifications (@alertCount)
                     </a>
@@ -54,7 +56,10 @@
             </div>
 
             <div class="sidebar-bottom">
-                <a href="/Account/Logout" class="nav-item logout-link">Logout</a>
+                <form method="post" action="/Account/Logout" style="margin:0;">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="nav-item logout-link" style="width:100%; border:0; background:none; text-align:left; cursor:pointer;">Logout</button>
+                </form>
             </div>
         </aside>
 

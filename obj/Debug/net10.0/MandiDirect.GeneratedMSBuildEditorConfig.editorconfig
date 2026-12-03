@@ -47,6 +47,14 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcQWRtaW5EYXNoYm9hcmQuY3NodG1s
 build_metadata.AdditionalFiles.CssScope = 
 
+[F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/AdminProductRequests.cshtml]
+build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcQWRtaW5Qcm9kdWN0UmVxdWVzdHMuY3NodG1s
+build_metadata.AdditionalFiles.CssScope = 
+
+[F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/AdminReports.cshtml]
+build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcQWRtaW5SZXBvcnRzLmNzaHRtbA==
+build_metadata.AdditionalFiles.CssScope = 
+
 [F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/CustomerDashboard.cshtml]
 build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcQ3VzdG9tZXJEYXNoYm9hcmQuY3NodG1s
 build_metadata.AdditionalFiles.CssScope = 
@@ -73,6 +81,10 @@ build_metadata.AdditionalFiles.CssScope =
 
 [F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/Notifications.cshtml]
 build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcTm90aWZpY2F0aW9ucy5jc2h0bWw=
+build_metadata.AdditionalFiles.CssScope = 
+
+[F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/ProductRequests.cshtml]
+build_metadata.AdditionalFiles.TargetPath = Vmlld3NcTWFuZGlcUHJvZHVjdFJlcXVlc3RzLmNzaHRtbA==
 build_metadata.AdditionalFiles.CssScope = 
 
 [F:/Mandi Direct/MandiDirect-OOP-DB-Project/Views/Mandi/Profile.cshtml]

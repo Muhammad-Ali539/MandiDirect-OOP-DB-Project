@@ -1,39 +1,97 @@
 @using System.Data
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
-    DataTable notifications = ViewBag.Notifications as DataTable ?? new DataTable();
+    DataTable alerts = ViewBag.Notifications as DataTable ?? new DataTable();
+    DataTable announcements = ViewBag.Announcements as DataTable ?? new DataTable();
+    string role = ViewBag.UserRole ?? "";
 }
 
 <div class="page-header">
-    <h1 class="page-title">System Notifications</h1>
-    <p class="page-subtitle">Automated low-stock alerts triggered by database inventory updates</p>
+    <h1 class="page-title">Mandi Updates</h1>
+    <p class="page-subtitle">Hub stock alerts and announcements from the Admin.</p>
 </div>
 
+@if (role == "Admin")
+{
+    <div class="panel-card">
+        <h2 class="panel-title">Publish an Announcement</h2>
+        <form method="post" action="/Mandi/CreateAnnouncement">
+            @Html.AntiForgeryToken()
+            <div class="form-group">
+                <label for="title">Announcement title</label>
+                <input id="title" name="title" maxlength="100" class="input-control" required />
+            </div>
+            <div class="form-group">
+                <label for="messageText">Announcement message</label>
+                <textarea id="messageText" name="messageText" maxlength="1000" rows="3" class="input-control" required></textarea>
+            </div>
+            <div class="form-group">
+                <label for="audience">Send to</label>
+                <select id="audience" name="audience" class="input-control" required>
+                    <option value="Farmers">Farmers only</option>
+                    <option value="Customers">Customers only</option>
+                    <option value="Everyone">Everyone</option>
+                </select>
+            </div>
+            <button type="submit" class="btn-primary">Publish Announcement</button>
+        </form>
+    </div>
+}
+
 <div class="panel-card">
-    @if (notifications.Rows.Count == 0)
+    <h2 class="panel-title">Admin Announcements</h2>
+    @if (announcements.Rows.Count == 0)
     {
-        <p style="margin:0; color:#6b7280;">No inventory alerts right now.</p>
+        <p>No announcements have been published.</p>
     }
     else
     {
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Alert #</th>
-                    <th>Notification Message</th>
-                    <th>Created At</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (DataRow n in notifications.Rows)
-                {
-                    <tr>
-                        <td>#@n["AlertID"]</td>
-                        <td>@n["Message"]</td>
-                        <td>@n["CreatedAt"]</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        @foreach (DataRow item in announcements.Rows)
+        {
+            <article style="border-left:4px solid #16a34a;background:#f0fdf4;padding:14px 18px;margin-bottom:12px;border-radius:6px;">
+                <h3 style="margin:0 0 6px;">@item["Title"] <span class="tag-pill">@item["Audience"]</span></h3>
+                <p style="margin:0 0 8px;">@item["MessageText"]</p>
+                <small>From @item["AdminName"] · @Convert.ToDateTime(item["CreatedAt"]).ToString("dd MMM yyyy h:mm tt")</small>
+            </article>
+        }
     }
 </div>
+
+@if (role == "Admin" || role == "NodeManager")
+{
+    <div class="panel-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <h2 class="panel-title">Unread Hub Stock Alerts (@alerts.Rows.Count)</h2>
+            @if (alerts.Rows.Count > 0)
+            {
+                <form method="post" action="/Mandi/MarkNotificationsRead">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn-green">Mark All Read</button>
+                </form>
+            }
+        </div>
+        @if (alerts.Rows.Count == 0)
+        {
+            <p>No unread low-stock alerts.</p>
+        }
+        else
+        {
+            <table class="data-table">
+                <thead>
+                    <tr><th>Hub</th><th>Produce</th><th>Alert</th><th>Created</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow alert in alerts.Rows)
+                    {
+                        <tr>
+                            <td>@alert["AreaName"]</td>
+                            <td>@alert["ProduceName"]</td>
+                            <td>@alert["Message"]</td>
+                            <td>@Convert.ToDateTime(alert["CreatedAt"]).ToString("dd MMM yyyy h:mm tt")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}

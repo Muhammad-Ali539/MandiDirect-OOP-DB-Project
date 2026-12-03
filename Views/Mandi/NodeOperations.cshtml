@@ -2,6 +2,7 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
 }
 
 <div class="page-header">
@@ -13,11 +14,16 @@
     <div class="panel-card">
         <h2 class="panel-title">Verify Customer Pickup Code</h2>
         <form method="post" action="/Mandi/VerifyReceipt">
+            @Html.AntiForgeryToken()
             <div class="form-group">
                 <label for="nodeId">City Hub</label>
                 <select id="nodeId" name="nodeId" class="input-control">
-                    <option value="1">Lahore - Model Town Hub</option>
-                    <option value="2">Lahore - Johar Town Hub</option>
+                    @foreach (DataRow node in cityNodes.Rows)
+                    {
+                        <option value="@node["NodeID"]">
+                            @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])
+                        </option>
+                    }
                 </select>
             </div>
 
@@ -33,6 +39,7 @@
     <div class="panel-card">
         <h2 class="panel-title">Approve Incoming Farmer Batch</h2>
         <form method="post" action="/Mandi/ApproveBatch">
+            @Html.AntiForgeryToken()
             <div class="form-group">
                 <label for="batchId">Pending Batch ID</label>
                 <input id="batchId" type="number" min="1" name="batchId" value="1" class="input-control" required />

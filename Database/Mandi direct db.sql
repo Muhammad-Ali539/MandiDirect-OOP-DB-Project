@@ -41,6 +41,7 @@ CREATE TABLE Produce (
     ProduceName NVARCHAR(80) NOT NULL UNIQUE,
     Unit NVARCHAR(10) NOT NULL DEFAULT 'Kg',
     ImageUrl NVARCHAR(300) NOT NULL,
+    Description NVARCHAR(500) NOT NULL DEFAULT '',
     FOREIGN KEY (CategoryID) REFERENCES Categories(CategoryID)
 );
 
@@ -59,7 +60,30 @@ CREATE TABLE CityNodes (
     CityName NVARCHAR(50) NOT NULL,
     AreaName NVARCHAR(80) NOT NULL,
     ManagerID INT NOT NULL,
+    OpenTime TIME NOT NULL DEFAULT '07:00',
+    CloseTime TIME NOT NULL DEFAULT '15:00',
+    DaysOpen NVARCHAR(50) NOT NULL DEFAULT 'Whole Week',
     FOREIGN KEY (ManagerID) REFERENCES Users(UserID)
+);
+
+CREATE TABLE ProductRequests (
+    RequestID INT PRIMARY KEY IDENTITY(1,1),
+    FarmerID INT NOT NULL,
+    ProduceName NVARCHAR(80) NOT NULL,
+    CategoryID INT NOT NULL,
+    ImageUrl NVARCHAR(300) NOT NULL,
+    Description NVARCHAR(500) NOT NULL,
+    FarmPricePerKg DECIMAL(10, 2) NOT NULL CHECK (FarmPricePerKg > 0),
+    RetailPricePerKg DECIMAL(10, 2) NOT NULL,
+    Status NVARCHAR(20) NOT NULL DEFAULT 'Pending' CHECK (Status IN ('Pending', 'Approved', 'Rejected')),
+    AdminNote NVARCHAR(300) NULL,
+    CreatedAt DATETIME NOT NULL DEFAULT GETDATE(),
+    ReviewedBy INT NULL,
+    ReviewedAt DATETIME NULL,
+    FOREIGN KEY (FarmerID) REFERENCES Users(UserID),
+    FOREIGN KEY (CategoryID) REFERENCES Categories(CategoryID),
+    FOREIGN KEY (ReviewedBy) REFERENCES Users(UserID),
+    CHECK (RetailPricePerKg > FarmPricePerKg)
 );
 
 CREATE TABLE SupplyBatches (
@@ -119,7 +143,7 @@ CREATE TABLE Deliveries (
     DeliveryID INT PRIMARY KEY IDENTITY(1,1),
     OrderID INT NOT NULL UNIQUE,
     ReceiptCode NVARCHAR(10) NOT NULL UNIQUE,
-    PickupStatus NVARCHAR(20) NOT NULL DEFAULT 'ReadyForPickup' CHECK (PickupStatus IN ('ReadyForPickup', 'Collected')),
+    PickupStatus NVARCHAR(20) NOT NULL DEFAULT 'ReadyForPickup' CHECK (PickupStatus IN ('ReadyForPickup', 'Collected', 'Cancelled')),
     CollectedAt DATETIME NULL,
     FOREIGN KEY (OrderID) REFERENCES Orders(OrderID)
 );
@@ -145,6 +169,18 @@ CREATE TABLE SupportMessages (
     SentAt DATETIME NOT NULL DEFAULT GETDATE(),
     FOREIGN KEY (SenderID) REFERENCES Users(UserID),
     FOREIGN KEY (ReceiverID) REFERENCES Users(UserID)
+);
+
+CREATE TABLE Announcements (
+    AnnouncementID INT PRIMARY KEY IDENTITY(1,1),
+    Title NVARCHAR(100) NOT NULL,
+    MessageText NVARCHAR(1000) NOT NULL,
+    Audience NVARCHAR(20) NOT NULL DEFAULT 'Everyone',
+    CreatedBy INT NOT NULL,
+    CreatedAt DATETIME NOT NULL DEFAULT GETDATE(),
+    IsActive BIT NOT NULL DEFAULT 1,
+    FOREIGN KEY (CreatedBy) REFERENCES Users(UserID),
+    CONSTRAINT CK_Announcements_Audience CHECK (Audience IN ('Farmers', 'Customers', 'Everyone'))
 );
 GO
 
@@ -194,6 +230,8 @@ CREATE PROCEDURE sp_RegisterUser
     @CityArea NVARCHAR(100)
 AS
 BEGIN
+    SET @Email = LOWER(LTRIM(RTRIM(@Email)));
+
     IF EXISTS (SELECT 1 FROM Users WHERE Email = @Email)
     BEGIN
         RAISERROR('An account with this email already exists.', 16, 1);
@@ -288,6 +326,42 @@ BEGIN
 END;
 GO
 
+CREATE PROCEDURE sp_CancelOrder
+    @OrderID INT,
+    @CustomerID INT
+AS
+BEGIN
+    DECLARE @NodeID INT, @ProduceID INT, @QuantityKg DECIMAL(10, 2), @Status NVARCHAR(20);
+
+    SELECT @NodeID = o.NodeID, @ProduceID = oi.ProduceID,
+           @QuantityKg = oi.QuantityKg, @Status = d.PickupStatus
+    FROM Orders o
+    JOIN OrderItems oi ON o.OrderID = oi.OrderID
+    JOIN Deliveries d ON o.OrderID = d.OrderID
+    WHERE o.OrderID = @OrderID AND o.CustomerID = @CustomerID;
+
+    IF @ProduceID IS NULL
+    BEGIN
+        RAISERROR('Order was not found for this customer.', 16, 1);
+        RETURN;
+    END
+
+    IF @Status <> 'ReadyForPickup'
+    BEGIN
+        RAISERROR('This order can no longer be cancelled.', 16, 1);
+        RETURN;
+    END
+
+    UPDATE NodeInventory
+    SET AvailableKg = AvailableKg + @QuantityKg
+    WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+
+    UPDATE Deliveries
+    SET PickupStatus = 'Cancelled', CollectedAt = NULL
+    WHERE OrderID = @OrderID;
+END;
+GO
+
 CREATE PROCEDURE sp_VerifyReceipt
     @ReceiptCode NVARCHAR(10),
     @NodeID INT
@@ -312,6 +386,12 @@ BEGIN
         RETURN;
     END
 
+    IF @Status = 'Cancelled'
+    BEGIN
+        RAISERROR('This order was cancelled.', 16, 1);
+        RETURN;
+    END
+
     UPDATE Deliveries
     SET PickupStatus = 'Collected', CollectedAt = GETDATE()
     WHERE OrderID = @OrderID;
@@ -328,16 +408,19 @@ SELECT
     ISNULL(SUM(oi.QuantityKg * pp.FarmPricePerKg), 0) AS TotalFarmCost,
     ISNULL(SUM(oi.QuantityKg * (oi.UnitPrice - pp.FarmPricePerKg)), 0) AS NetProfit
 FROM OrderItems oi
-JOIN ProducePrices pp ON oi.ProduceID = pp.ProduceID AND pp.IsCurrent = 1;
+JOIN Deliveries d ON d.OrderID = oi.OrderID
+JOIN ProducePrices pp ON oi.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
+WHERE d.PickupStatus <> 'Cancelled';
 GO
 
 CREATE VIEW vw_KPI_NodeSales AS
 SELECT 
     cn.NodeID, cn.CityName, cn.AreaName,
-    COUNT(o.OrderID) AS TotalOrders,
-    ISNULL(SUM(o.TotalAmount), 0) AS TotalSales
+    COUNT(CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.OrderID END) AS TotalOrders,
+    ISNULL(SUM(CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.TotalAmount ELSE 0 END), 0) AS TotalSales
 FROM CityNodes cn
 LEFT JOIN Orders o ON cn.NodeID = o.NodeID
+LEFT JOIN Deliveries d ON d.OrderID = o.OrderID
 GROUP BY cn.NodeID, cn.CityName, cn.AreaName;
 GO
 
@@ -374,7 +457,19 @@ INSERT INTO ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurren
 
 INSERT INTO CityNodes (CityName, AreaName, ManagerID) VALUES
 ('Lahore', 'Model Town Hub', 3),
-('Lahore', 'Johar Town Hub', 3);
+('Lahore', 'Johar Town Hub', 3),
+('Lahore', 'Faisal Town', 3),
+('Lahore', 'Wapda Town', 3),
+('Lahore', 'Ameer Chowk', 3),
+('Lahore', 'UET Station', 3),
+('Lahore', 'Valencia Town', 3),
+('Lahore', 'Lake City', 3),
+('Lahore', 'Akbar Chowk', 3),
+('Lahore', 'Ali Town', 3),
+('Lahore', 'Railway Station', 3),
+('Lahore', 'Anarkali', 3),
+('Lahore', 'GPO', 3),
+('Lahore', 'Sabza Zar', 3);
 
 INSERT INTO NodeInventory (NodeID, ProduceID, AvailableKg) VALUES
 (1, 1, 120.00),

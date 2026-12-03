@@ -2,7 +2,7 @@
     Layout = null;
 }
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -29,6 +29,7 @@
         }
 
         <form method="post" action="/Account/Login">
+            @Html.AntiForgeryToken()
             <div class="form-group">
                 <label for="email">Email Address</label>
                 <input id="email" type="email" name="email" class="input-control" placeholder="yourname@mandi.com" required />
@@ -39,18 +40,21 @@
                 <input id="password" type="password" name="password" class="input-control" placeholder="Enter your password" required />
             </div>
 
-            <button type="submit" class="btn-primary">Login &rarr;</button>
+            <button type="submit" class="btn-primary">Login</button>
         </form>
 
         <div class="auth-links">
             <div><a href="/Account/ForgotPassword">Forgot Password?</a></div>
-            <div>No account? <a href="/Account/Register">Register here</a></div>
+            <div>
+                <span>No account?</span>
+                <a href="/Account/Register">Register here</a>
+            </div>
         </div>
     </div>
 
     <div class="auth-footer">
-        <div>Direct Farmer-to-Hub Produce Platform</div>
-        <div>UET Lahore &bull; 2nd Semester Project</div>
+        <div></div>
+        <div></div>
     </div>
 </body>
 </html>

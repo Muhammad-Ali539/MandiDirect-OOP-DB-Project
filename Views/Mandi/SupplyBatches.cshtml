@@ -2,6 +2,8 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
+    DataTable produceItems = ViewBag.ProduceItems as DataTable ?? new DataTable();
 }
 
 <div class="page-header">
@@ -13,23 +15,26 @@
     <div class="panel-card">
         <h2 class="panel-title">Submit New Harvest Batch</h2>
         <form method="post" action="/Mandi/AddBatch">
+            @Html.AntiForgeryToken()
             <div class="form-group">
                 <label for="nodeId">Destination City Hub</label>
                 <select id="nodeId" name="nodeId" class="input-control">
-                    <option value="1">Lahore - Model Town Hub</option>
-                    <option value="2">Lahore - Johar Town Hub</option>
+                    @foreach (DataRow node in cityNodes.Rows)
+                    {
+                        <option value="@node["NodeID"]">
+                            @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])
+                        </option>
+                    }
                 </select>
             </div>
 
             <div class="form-group">
                 <label for="produceId">Produce Item</label>
                 <select id="produceId" name="produceId" class="input-control">
-                    <option value="1">Fresh Potatoes</option>
-                    <option value="2">Organic Spinach</option>
-                    <option value="3">Sargodha Kinnow</option>
-                    <option value="4">Red Tomatoes</option>
-                    <option value="5">Red Onions</option>
-                    <option value="6">Fresh Bananas</option>
+                    @foreach (DataRow item in produceItems.Rows)
+                    {
+                        <option value="@item["ProduceID"]">@item["ProduceName"]</option>
+                    }
                 </select>
             </div>
 

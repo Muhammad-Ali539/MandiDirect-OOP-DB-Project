@@ -74,7 +74,7 @@ namespace MandiDirect.Models
                 return false;
             }
 
-            message = $"Card payment of Rs. {amount:0.00} approved.";
+            message = $"Demo card payment of Rs. {amount:0.00} approved. No real payment was processed.";
             return true;
         }
     }
@@ -91,7 +91,7 @@ namespace MandiDirect.Models
                 return false;
             }
 
-            message = $"Mobile wallet payment of Rs. {amount:0.00} approved.";
+            message = $"Demo mobile wallet payment of Rs. {amount:0.00} approved. No real payment was processed.";
             return true;
         }
     }

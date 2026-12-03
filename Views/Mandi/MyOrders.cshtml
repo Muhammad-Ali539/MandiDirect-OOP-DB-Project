@@ -23,7 +23,7 @@
                     <th>Date</th>
                     <th>Pickup Hub</th>
                     <th>Item</th>
-                    <th>Total Paid</th>
+                    <th>Order Total</th>
                     <th>Receipt Code</th>
                     <th>Status</th>
                     <th>Receipt</th>
@@ -32,16 +32,41 @@
             <tbody>
                 @foreach (DataRow r in orders.Rows)
                 {
+                    string status = r["PickupStatus"].ToString() ?? "";
+                    string statusLabel = status == "Collected" ? "Completed"
+                        : status == "ReadyForPickup" ? "Ready for Pickup"
+                        : status;
                     <tr>
                         <td>#@r["OrderID"]</td>
                         <td>@r["OrderDate"]</td>
                         <td>@r["AreaName"]</td>
                         <td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td>
                         <td>Rs. @r["TotalAmount"]</td>
-                        <td><strong>@r["ReceiptCode"]</strong></td>
-                        <td><span class="tag-pill">@r["PickupStatus"]</span></td>
+                        <td>
+                            @if (status == "ReadyForPickup")
+                            {
+                                <strong>@r["ReceiptCode"]</strong>
+                            }
+                            else if (status == "Collected")
+                            {
+                                <span>Used</span>
+                            }
+                            else
+                            {
+                                <span>Not valid</span>
+                            }
+                        </td>
+                        <td><span class="tag-pill">@statusLabel</span></td>
                         <td>
                             <a href="/Mandi/Receipt?orderId=@r["OrderID"]" class="btn-green">View Receipt</a>
+                            @if (r["PickupStatus"].ToString() == "ReadyForPickup")
+                            {
+                                <form method="post" action="/Mandi/CancelOrder" style="margin-top:8px;" onsubmit="return confirm('Cancel this order and restore the produce stock?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="orderId" value="@r["OrderID"]" />
+                                    <button type="submit" class="btn-primary" style="background:#dc2626;">Cancel Order</button>
+                                </form>
+                            }
                         </td>
                     </tr>
                 }

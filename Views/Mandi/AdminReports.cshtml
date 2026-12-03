@@ -1,0 +1,110 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    var profit = ((decimal Revenue, decimal FarmCost, decimal NetProfit))ViewBag.ProfitKpi;
+    DataTable nodeSales = ViewBag.NodeSales as DataTable ?? new DataTable();
+    DataTable currentOrders = ViewBag.CurrentOrders as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Hub Sales &amp; KPIs</h1>
+    <p class="page-subtitle">Summary of orders, revenue and farm payouts</p>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-label">Total Revenue</div>
+        <div class="stat-value">Rs. @profit.Revenue.ToString("N0")</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">Farm Payout</div>
+        <div class="stat-value">Rs. @profit.FarmCost.ToString("N0")</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">Net Profit</div>
+        <div class="stat-value">Rs. @profit.NetProfit.ToString("N0")</div>
+    </div>
+</div>
+
+<div class="panel-card">
+    <h2 class="panel-title">City Node Sales</h2>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Node ID</th>
+                <th>City</th>
+                <th>Hub Area</th>
+                <th>Total Orders</th>
+                <th>Total Sales</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (DataRow r in nodeSales.Rows)
+            {
+                <tr>
+                    <td>@r["NodeID"]</td>
+                    <td>@r["CityName"]</td>
+                    <td>@r["AreaName"]</td>
+                    <td>@r["TotalOrders"]</td>
+                    <td>Rs. @r["TotalSales"]</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="panel-card" style="margin-top:20px;">
+    <h2 class="panel-title">Current Orders</h2>
+    @if (currentOrders.Rows.Count == 0)
+    {
+        <p style="margin:0; color:#6b7280;">No orders have been placed.</p>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Order</th>
+                    <th>Date</th>
+                    <th>Customer</th>
+                    <th>Hub</th>
+                    <th>Produce</th>
+                    <th>Total</th>
+                    <th>Receipt</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (DataRow r in currentOrders.Rows)
+                {
+                    string status = r["PickupStatus"].ToString() ?? "";
+                    string statusLabel = status == "Collected" ? "Completed"
+                        : status == "ReadyForPickup" ? "Ready for Pickup"
+                        : status;
+                    <tr>
+                        <td>#@r["OrderID"]</td>
+                        <td>@Convert.ToDateTime(r["OrderDate"]).ToString("dd/MM/yyyy h:mm tt")</td>
+                        <td>@r["CustomerName"]</td>
+                        <td>@r["AreaName"]</td>
+                        <td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td>
+                        <td>Rs. @r["TotalAmount"]</td>
+                        <td><strong>@r["ReceiptCode"]</strong></td>
+                        <td><span class="tag-pill">@statusLabel</span></td>
+                        <td>
+                            @if (r["PickupStatus"].ToString() == "ReadyForPickup")
+                            {
+                                <form method="post" action="/Mandi/CancelOrderByAdmin"
+                                      onsubmit="return confirm('Cancel this order and restore the produce stock?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="orderId" value="@r["OrderID"]" />
+                                    <button type="submit" class="btn-primary" style="background:#dc2626;">Cancel</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>

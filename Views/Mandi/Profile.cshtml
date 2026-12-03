@@ -1,3 +1,4 @@
+@using System.Data
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     string userName = ViewBag.UserName ?? "";
@@ -5,6 +6,7 @@
     string userPhone = ViewBag.UserPhone ?? "";
     string userRole = ViewBag.UserRole ?? "";
     string cityArea = ViewBag.CityArea ?? "Lahore - Model Town";
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
 }
 
 <div class="page-header">
@@ -16,6 +18,7 @@
     <div class="panel-card">
         <h2 class="panel-title">Edit Profile</h2>
         <form method="post" action="/Mandi/UpdateProfile">
+            @Html.AntiForgeryToken()
             <div class="form-group">
                 <label for="fullName">Full Name</label>
                 <input id="fullName" type="text" name="fullName" class="input-control" value="@userName" required />
@@ -27,8 +30,21 @@
             </div>
 
             <div class="form-group">
-                <label for="cityArea">City / Hub Area</label>
-                <input id="cityArea" type="text" name="cityArea" class="input-control" value="@cityArea" required />
+                <label for="cityArea">Preferred Pickup Hub</label>
+                <select id="cityArea" name="cityArea" class="input-control" required>
+                    @foreach (DataRow node in cityNodes.Rows)
+                    {
+                        string nodeArea = $"{node["CityName"]} - {node["AreaName"]}";
+                        string legacyArea = nodeArea.EndsWith(" Hub", StringComparison.OrdinalIgnoreCase)
+                            ? nodeArea.Substring(0, nodeArea.Length - 4)
+                            : nodeArea;
+                        bool isCurrent = string.Equals(cityArea, nodeArea, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(cityArea, legacyArea, StringComparison.OrdinalIgnoreCase);
+                        <option value="@nodeArea" selected="@(isCurrent ? "selected" : null)">
+                            @nodeArea · @node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"]
+                        </option>
+                    }
+                </select>
             </div>
 
             <button type="submit" class="btn-primary">Save Changes</button>

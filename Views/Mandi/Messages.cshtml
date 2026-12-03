@@ -1,8 +1,17 @@
 @using System.Data
+@using System.Linq
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable messages = ViewBag.Messages as DataTable ?? new DataTable();
     string role = ViewBag.UserRole ?? "Customer";
+    int userId = ViewBag.UserId ?? 0;
+    DataTable contacts = ViewBag.MessageContacts as DataTable ?? new DataTable();
+    var conversations = messages.AsEnumerable()
+        .GroupBy(m => Convert.ToInt32(m["SenderID"]) == userId
+            ? Convert.ToInt32(m["ReceiverID"])
+            : Convert.ToInt32(m["SenderID"]))
+        .OrderByDescending(group => group.Max(message => Convert.ToDateTime(message["SentAt"])))
+        .ToList();
 }
 
 <div class="page-header">
@@ -14,11 +23,17 @@
     <div class="panel-card">
         <h2 class="panel-title">@(role == "Admin" ? "Reply to a User" : "Send Query to Admin")</h2>
         <form method="post" action="/Mandi/SendMessage">
+            @Html.AntiForgeryToken()
             @if (role == "Admin")
             {
                 <div class="form-group">
-                    <label for="receiverId">Recipient User ID</label>
-                    <input id="receiverId" type="number" name="receiverId" class="input-control" value="4" required />
+                    <label for="receiverId">Farmer or customer</label>
+                    <select id="receiverId" name="receiverId" class="input-control" required>
+                        @foreach (DataRow contact in contacts.Rows)
+                        {
+                            <option value="@contact["UserID"]">@contact["FullName"] (@contact["Role"])</option>
+                        }
+                    </select>
                 </div>
             }
             else
@@ -48,16 +63,39 @@
         }
         else
         {
-            @foreach (DataRow m in messages.Rows)
+            @foreach (var conversation in conversations)
             {
-                <div style="border:1px solid #e5e7eb; border-radius:8px; padding:12px; margin-bottom:10px; background:#f9fafb;">
-                    <div style="display:flex; justify-content:space-between; font-size:12px; color:#6b7280;">
-                        <span><strong>From:</strong> @m["SenderName"] (ID: @m["SenderID"]) &rarr; <strong>To:</strong> @m["ReceiverName"]</span>
-                        <span>@m["SentAt"]</span>
-                    </div>
-                    <div style="font-weight:700; color:#15803d; margin:6px 0 4px 0;">@m["Subject"]</div>
-                    <div style="font-size:14px;">@m["MessageText"]</div>
-                </div>
+                int contactId = conversation.Key;
+                DataRow firstMessage = conversation.First();
+                string contactName = Convert.ToInt32(firstMessage["SenderID"]) == contactId
+                    ? firstMessage["SenderName"].ToString() ?? "User"
+                    : firstMessage["ReceiverName"].ToString() ?? "User";
+                <section style="border:1px solid #d1d5db;border-radius:10px;padding:14px;margin-bottom:16px;background:#fff;">
+                    <h3 style="margin:0 0 12px;color:#14532d;">Conversation with @contactName</h3>
+                    @foreach (DataRow m in conversation.OrderBy(message => Convert.ToDateTime(message["SentAt"])))
+                    {
+                        <article style="border-top:1px solid #e5e7eb;padding:10px 0;">
+                            <div style="display:flex;justify-content:space-between;font-size:12px;color:#6b7280;">
+                                <span><strong>@m["SenderName"]</strong> · @m["Subject"]</span>
+                                <span>@Convert.ToDateTime(m["SentAt"]).ToString("dd MMM yyyy h:mm tt")</span>
+                            </div>
+                            <div style="font-size:14px;margin-top:5px;">@m["MessageText"]</div>
+                        </article>
+                    }
+                    @if (role == "Admin")
+                    {
+                        <form method="post" action="/Mandi/SendMessage" style="border-top:1px solid #e5e7eb;padding-top:12px;">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="receiverId" value="@contactId" />
+                            <input type="hidden" name="subject" value="Re: @firstMessage["Subject"]" />
+                            <div class="form-group">
+                                <label for="reply-@contactId">Reply</label>
+                                <textarea id="reply-@contactId" name="messageText" rows="2" class="input-control" required></textarea>
+                            </div>
+                            <button type="submit" class="btn-green">Reply to @contactName</button>
+                        </form>
+                    }
+                </section>
             }
         }
     </div>

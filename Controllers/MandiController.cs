@@ -21,6 +21,23 @@ namespace MandiDirect.Controllers
             return HttpContext.Session.GetInt32("UserId") != null;
         }
 
+        private bool HasRole(params string[] roles)
+        {
+            string role = HttpContext.Session.GetString("UserRole") ?? "";
+            return Array.Exists(roles, r => r == role);
+        }
+
+        private IActionResult? RequireLoginAndRole(params string[] roles)
+        {
+            if (!IsLoggedIn())
+                return RedirectToAction("Login", "Account");
+
+            if (!HasRole(roles))
+                return RedirectToAction("Dashboard");
+
+            return null;
+        }
+
         private void LoadLayoutData(string activePage)
         {
             ViewBag.ActivePage = activePage;
@@ -30,7 +47,10 @@ namespace MandiDirect.Controllers
             ViewBag.UserPhone = HttpContext.Session.GetString("UserPhone") ?? "";
             ViewBag.UserRole = HttpContext.Session.GetString("UserRole") ?? "";
             ViewBag.CityArea = HttpContext.Session.GetString("CityArea") ?? "";
-            ViewBag.Notifications = _db.GetNotifications();
+            string role = HttpContext.Session.GetString("UserRole") ?? "";
+            ViewBag.Notifications = role == "Admin" || role == "NodeManager"
+                ? _db.GetNotifications()
+                : new DataTable();
         }
 
         [HttpGet]
@@ -45,7 +65,9 @@ namespace MandiDirect.Controllers
             ViewBag.ProfitKpi = _db.GetProfitKpi();
             ViewBag.NodeSales = _db.GetNodeSalesKpi();
             ViewBag.CustomerOrders = _db.GetCustomerOrders(userId);
-            ViewBag.Batches = _db.GetSupplyBatches();
+            ViewBag.Batches = role == "Zameendar"
+                ? _db.GetSupplyBatches(userId)
+                : _db.GetSupplyBatches();
             ViewBag.MessageCount = _db.GetUserMessages(userId, role).Rows.Count;
 
             return View();
@@ -56,13 +78,24 @@ namespace MandiDirect.Controllers
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
             LoadLayoutData("Profile");
+            ViewBag.CityNodes = _db.GetCityNodes();
             return View();
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult UpdateProfile(string fullName, string phone, string cityArea)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Customer", "Zameendar", "NodeManager", "Admin");
+            if (accessError != null) return accessError;
+
+            if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(phone) ||
+                string.IsNullOrWhiteSpace(cityArea) || !_db.IsValidCityArea(cityArea))
+            {
+                TempData["Error"] = "Name and phone are required. Select a hub from the list.";
+                return RedirectToAction("Profile");
+            }
+
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
 
             _db.UpdateProfile(userId, fullName, phone, cityArea);
@@ -77,12 +110,14 @@ namespace MandiDirect.Controllers
         [HttpGet]
         public IActionResult Shop(int nodeId = 1, int categoryId = 0, string keyword = "")
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Customer");
+            if (accessError != null) return accessError;
             LoadLayoutData("Shop");
 
             ViewBag.NodeId = nodeId;
             ViewBag.CategoryId = categoryId;
             ViewBag.Keyword = keyword;
+            ViewBag.CityNodes = _db.GetCityNodes();
 
             ViewBag.Produce = !string.IsNullOrWhiteSpace(keyword)
                 ? _db.SearchProduce(nodeId, keyword)
@@ -92,9 +127,17 @@ namespace MandiDirect.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult PlaceOrder(int nodeId, int produceId, decimal qtyKg, string paymentMethod)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Customer");
+            if (accessError != null) return accessError;
+            if (nodeId <= 0 || produceId <= 0 || qtyKg <= 0 ||
+                (paymentMethod != "Card" && paymentMethod != "MobileWallet"))
+            {
+                TempData["Error"] = "Please select a valid hub, product, quantity and payment method.";
+                return RedirectToAction("Shop", new { nodeId });
+            }
             int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
 
             try
@@ -132,10 +175,12 @@ namespace MandiDirect.Controllers
         [HttpGet]
         public IActionResult Receipt(int orderId)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Customer");
+            if (accessError != null) return accessError;
             LoadLayoutData("MyOrders");
 
-            DataRow? receipt = _db.GetReceiptDetails(orderId);
+            int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            DataRow? receipt = _db.GetReceiptDetails(orderId, customerId);
             if (receipt == null) return RedirectToAction("MyOrders");
 
             ViewBag.Receipt = receipt;
@@ -145,7 +190,8 @@ namespace MandiDirect.Controllers
         [HttpGet]
         public IActionResult MyOrders()
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Customer");
+            if (accessError != null) return accessError;
             LoadLayoutData("MyOrders");
 
             int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
@@ -153,20 +199,133 @@ namespace MandiDirect.Controllers
             return View();
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelOrder(int orderId)
+        {
+            var accessError = RequireLoginAndRole("Customer");
+            if (accessError != null) return accessError;
+
+            int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            try
+            {
+                _db.CancelOrder(orderId, customerId);
+                TempData["Success"] = $"Order #{orderId} was cancelled.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("MyOrders");
+        }
+
         [HttpGet]
         public IActionResult SupplyBatches()
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
             LoadLayoutData("SupplyBatches");
 
-            ViewBag.Batches = _db.GetSupplyBatches();
+            int zameendarId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            ViewBag.Batches = _db.GetSupplyBatches(zameendarId);
+            ViewBag.CityNodes = _db.GetCityNodes();
+            ViewBag.ProduceItems = _db.GetProduceItems();
+            return View();
+        }
+
+        [HttpGet]
+        public IActionResult ProductRequests()
+        {
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
+            LoadLayoutData("ProductRequests");
+
+            int farmerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            ViewBag.Categories = _db.GetCategories();
+            ViewBag.Requests = _db.GetProductRequests(farmerId, false);
+            ViewBag.PendingRequestCount = _db.GetPendingProductRequestCount(farmerId);
             return View();
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult SubmitProductRequest(string produceName, int categoryId, string imageUrl,
+            string description, decimal farmPricePerKg, decimal retailPricePerKg)
+        {
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
+            if (string.IsNullOrWhiteSpace(produceName) || string.IsNullOrWhiteSpace(imageUrl) ||
+                string.IsNullOrWhiteSpace(description) || categoryId <= 0 ||
+                produceName.Trim().Length > 80 || imageUrl.Trim().Length > 300 ||
+                description.Trim().Length > 500 ||
+                farmPricePerKg <= 0 || retailPricePerKg <= farmPricePerKg ||
+                !Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? imageUri) ||
+                (imageUri.Scheme != Uri.UriSchemeHttp && imageUri.Scheme != Uri.UriSchemeHttps))
+            {
+                TempData["Error"] = "Enter a name, category, valid image URL, description, and prices (retail price must be higher).";
+                return RedirectToAction("ProductRequests");
+            }
+
+            try
+            {
+                int farmerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.SubmitProductRequest(farmerId, produceName, categoryId, imageUrl, description,
+                    farmPricePerKg, retailPricePerKg);
+                TempData["Success"] = "Produce request sent to Admin for approval.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("ProductRequests");
+        }
+
+        [HttpGet]
+        public IActionResult AdminProductRequests()
+        {
+            var accessError = RequireLoginAndRole("Admin");
+            if (accessError != null) return accessError;
+            LoadLayoutData("AdminProductRequests");
+            ViewBag.Requests = _db.GetProductRequests(0, true);
+            return View();
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult ReviewProductRequest(int requestId, bool approve, string adminNote = "")
+        {
+            var accessError = RequireLoginAndRole("Admin");
+            if (accessError != null) return accessError;
+            if (requestId <= 0 || adminNote.Trim().Length > 300)
+            {
+                TempData["Error"] = "Select a valid request and keep the Admin note under 300 characters.";
+                return RedirectToAction("AdminProductRequests");
+            }
+            try
+            {
+                int adminId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.ReviewProductRequest(requestId, adminId, approve, adminNote);
+                TempData["Success"] = approve ? "Produce request approved and added to the catalog." : "Produce request rejected.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("AdminProductRequests");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult AddBatch(int nodeId, int produceId, decimal suppliedKg, DateTime harvestDate, DateTime expiryDate)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
+            if (nodeId <= 0 || produceId <= 0 || suppliedKg <= 0 ||
+                harvestDate > DateTime.Today || expiryDate <= harvestDate)
+            {
+                TempData["Error"] = "Please enter valid batch details.";
+                return RedirectToAction("SupplyBatches");
+            }
             int zameendarId = HttpContext.Session.GetInt32("UserId") ?? 0;
 
             try
@@ -184,17 +343,26 @@ namespace MandiDirect.Controllers
         [HttpGet]
         public IActionResult NodeOperations()
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("NodeManager");
+            if (accessError != null) return accessError;
             LoadLayoutData("NodeOperations");
 
             ViewBag.Batches = _db.GetSupplyBatches();
+            ViewBag.CityNodes = _db.GetCityNodes();
             return View();
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult VerifyReceipt(string receiptCode, int nodeId)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("NodeManager");
+            if (accessError != null) return accessError;
+            if (string.IsNullOrWhiteSpace(receiptCode) || nodeId <= 0)
+            {
+                TempData["Error"] = "Please enter a receipt code and city hub.";
+                return RedirectToAction("NodeOperations");
+            }
             try
             {
                 _db.VerifyReceipt(receiptCode, nodeId);
@@ -208,9 +376,16 @@ namespace MandiDirect.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult ApproveBatch(int batchId)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("NodeManager");
+            if (accessError != null) return accessError;
+            if (batchId <= 0)
+            {
+                TempData["Error"] = "Please enter a valid batch number.";
+                return RedirectToAction("NodeOperations");
+            }
             try
             {
                 _db.ApproveBatch(batchId);
@@ -226,12 +401,33 @@ namespace MandiDirect.Controllers
         [HttpGet]
         public IActionResult AdminReports()
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            var accessError = RequireLoginAndRole("Admin");
+            if (accessError != null) return accessError;
             LoadLayoutData("AdminReports");
 
             ViewBag.ProfitKpi = _db.GetProfitKpi();
             ViewBag.NodeSales = _db.GetNodeSalesKpi();
+            ViewBag.CurrentOrders = _db.GetAllOrders();
             return View();
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelOrderByAdmin(int orderId)
+        {
+            var accessError = RequireLoginAndRole("Admin");
+            if (accessError != null) return accessError;
+
+            try
+            {
+                _db.CancelOrderByAdmin(orderId);
+                TempData["Success"] = $"Order #{orderId} was cancelled.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("AdminReports");
         }
 
         [HttpGet]
@@ -243,13 +439,20 @@ namespace MandiDirect.Controllers
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
             string role = HttpContext.Session.GetString("UserRole") ?? "";
             ViewBag.Messages = _db.GetUserMessages(userId, role);
+            ViewBag.MessageContacts = role == "Admin" ? _db.GetMessageContacts() : new DataTable();
             return View();
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult SendMessage(int receiverId, string subject, string messageText)
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(messageText))
+            {
+                TempData["Error"] = "Subject and message are required.";
+                return RedirectToAction("Messages");
+            }
             int senderId = HttpContext.Session.GetInt32("UserId") ?? 0;
 
             _db.SendMessage(senderId, receiverId, subject, messageText);
@@ -262,7 +465,47 @@ namespace MandiDirect.Controllers
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
             LoadLayoutData("Notifications");
+            string role = HttpContext.Session.GetString("UserRole") ?? "";
+            ViewBag.Announcements = _db.GetAnnouncements(role);
             return View();
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult MarkNotificationsRead()
+        {
+            var accessError = RequireLoginAndRole("Admin", "NodeManager");
+            if (accessError != null) return accessError;
+            _db.MarkNotificationsRead();
+            TempData["Success"] = "Inventory alerts marked as read.";
+            return RedirectToAction("Notifications");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CreateAnnouncement(string title, string messageText, string audience)
+        {
+            var accessError = RequireLoginAndRole("Admin");
+            if (accessError != null) return accessError;
+            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(messageText) ||
+                title.Trim().Length > 100 || messageText.Trim().Length > 1000 ||
+                (audience != "Farmers" && audience != "Customers" && audience != "Everyone"))
+            {
+                TempData["Error"] = "Enter a valid audience, announcement title (up to 100 characters), and message (up to 1000 characters).";
+                return RedirectToAction("Notifications");
+            }
+
+            try
+            {
+                int adminId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.CreateAnnouncement(adminId, title, messageText, audience);
+                TempData["Success"] = $"Announcement published to {audience}.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("Notifications");
         }
     }
 }

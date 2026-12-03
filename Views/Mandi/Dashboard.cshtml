@@ -71,28 +71,3 @@
         <div class="stat-value">@msgCount</div>
     </div>
 </div>
-
-<div class="panel-card">
-    <h2 class="panel-title">Quick Actions</h2>
-    <div style="display:flex; flex-wrap:wrap; gap:10px;">
-        <a href="/Mandi/Profile" class="btn-green">Edit Profile</a>
-        @if (userRole == "Customer")
-        {
-            <a href="/Mandi/Shop" class="btn-green">Browse &amp; Order Produce</a>
-            <a href="/Mandi/MyOrders" class="btn-green">My Orders &amp; Receipts</a>
-        }
-        else if (userRole == "Zameendar")
-        {
-            <a href="/Mandi/SupplyBatches" class="btn-green">Submit Harvest Batch</a>
-        }
-        else if (userRole == "NodeManager")
-        {
-            <a href="/Mandi/NodeOperations" class="btn-green">Verify Pickup Code</a>
-        }
-        else if (userRole == "Admin")
-        {
-            <a href="/Mandi/AdminReports" class="btn-green">View Hub KPIs</a>
-        }
-        <a href="/Mandi/Messages" class="btn-green">Open Admin Query Chat</a>
-    </div>
-</div>

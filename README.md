@@ -22,17 +22,21 @@
 **MandiDirect** is a blind farm-to-node agricultural supply chain web application that connects farmers (**Zameendars**) directly with urban pickup hubs (**City Nodes**) while keeping farmer identities hidden from retail customers.
 
 ### Key Features
-* **Role-Based Authentication:** Login, self-registration (`Customer` & `Zameendar`), and security-question password recovery.
+* **Role-Based Authentication:** Login, self-registration (`Customer` & `Zameendar`) with one normalized email per account and pickup-hub selection, plus security-question password recovery.
 * **Blind Supply Chain:** Farmers submit harvest batches to city pickup hubs (`NodeManager` verifies and approves batches into live inventory) without exposing supplier identity to buyers.
-* **Customer Storefront & Digital Receipts:** Customers browse node-specific produce with live stock, pay online (`Card` or `MobileWallet`), and receive a unique 6-character pickup receipt code.
+* **Farmer Produce Requests:** Farmers submit produce details, image URLs, and suggested prices for Admin approval. Each farmer can have up to five pending requests.
+* **Customer Storefront & Digital Receipts:** Customers browse node-specific produce with live stock and receive a unique 6-character pickup receipt code. Card and wallet payments are simulated for this project; no real money is processed.
+* **Order Status:** Orders are `ReadyForPickup` after checkout, `Completed` after a Node Manager verifies pickup, and `Cancelled` if cancelled before pickup. Cancelled orders remain in history and return stock to inventory.
 * **Node Pickup Verification:** Node Managers verify customer receipt codes at pickup counters to prevent duplicate redemptions.
-* **Admin KPIs & Support Chat:** Real-time revenue, farm payout, net profit, and city-node sales views (`vw_KPI_Profit`, `vw_KPI_NodeSales`), low-stock notifications, and user-to-admin support messaging.
+* **City Hubs:** Lahore pickup hubs display opening hours (7:00 AM–3:00 PM, whole week).
+* **Targeted Announcements & Support Chat:** Admins publish announcements for Farmers, Customers, or Everyone; message history is grouped by conversation. Low-stock alerts are shown in a separate notification section.
+* **Admin KPIs & Orders:** Real-time revenue, farm payout, net profit, city-node sales (`vw_KPI_Profit`, `vw_KPI_NodeSales`), order review, and cancellation.
 
 ---
 
 ## Database & OOP Architecture
 
-* **3NF Relational Schema (13 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, and `SupportMessages`.
+* **3NF Relational Schema (15 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, `SupportMessages`, `ProductRequests`, and `Announcements`.
 * **Triggers:** `trg_DeductStock` (auto-deducts node stock on order) and `trg_LowStockAlert` (logs alerts when stock drops below 15 Kg).
 * **Stored Procedures:** `sp_RegisterUser`, `sp_PlaceOrder` (transactional order + payment + receipt generation), `sp_ApproveBatch`, and `sp_VerifyReceipt`.
 * **OOP Concepts:** Inheritance (`User` base class extended by `Admin`, `Zameendar`, `NodeManager`, `Customer`), Polymorphism (`GetHomePage()`, `IPayment` interface, overloaded `SearchProduce`), and Encapsulation (`StockItem`).
@@ -41,9 +45,10 @@
 
 ## How to Run Locally
 
-1. Open **SQL Server Management Studio (SSMS)** and execute the database script to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
-2. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
-3. Open the project folder in **VS Code** and run:
+1. For a new setup, open **SQL Server Management Studio (SSMS)** and execute `Database/Mandi direct db.sql` to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
+2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
+3. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
+4. Open the project folder in **VS Code** and run:
    ```bash
    dotnet restore
    dotnet run

@@ -30,7 +30,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
 
             cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
-            cmd.Parameters.AddWithValue("@Email", email.Trim());
+            cmd.Parameters.AddWithValue("@Email", email.Trim().ToLowerInvariant());
             cmd.Parameters.AddWithValue("@Password", password);
             cmd.Parameters.AddWithValue("@Phone", phone.Trim());
             cmd.Parameters.AddWithValue("@Role", role);
@@ -39,6 +39,24 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
 
             cmd.ExecuteNonQuery();
+        }
+
+        public bool EmailExists(string email)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM Users WHERE LOWER(Email) = LOWER(@Email);", conn);
+            cmd.Parameters.AddWithValue("@Email", email.Trim());
+            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+        }
+
+        public bool IsValidCityArea(string cityArea)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM CityNodes WHERE CityName + ' - ' + AreaName = @CityArea;", conn);
+            cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
+            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
         }
 
         public User? Login(string email, string password)
@@ -110,7 +128,7 @@ namespace MandiDirect.Data
         public DataTable SearchProduce(int nodeId, int categoryId)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, c.CategoryName,
+            string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, p.Description, c.CategoryName,
                                   pp.RetailPricePerKg, ni.AvailableKg
                            FROM NodeInventory ni
                            JOIN Produce p ON ni.ProduceID = p.ProduceID
@@ -133,7 +151,7 @@ namespace MandiDirect.Data
         public DataTable SearchProduce(int nodeId, string keyword)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, c.CategoryName,
+            string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, p.Description, c.CategoryName,
                                   pp.RetailPricePerKg, ni.AvailableKg
                            FROM NodeInventory ni
                            JOIN Produce p ON ni.ProduceID = p.ProduceID
@@ -150,6 +168,223 @@ namespace MandiDirect.Data
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
+        }
+
+        public DataTable GetCategories()
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlDataAdapter da = new SqlDataAdapter(
+                "SELECT CategoryID, CategoryName FROM Categories ORDER BY CategoryName;", conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataTable GetProduceItems()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = "SELECT ProduceID, ProduceName FROM Produce ORDER BY ProduceName;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataTable GetCityNodes()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT NodeID, CityName, AreaName,
+                                  CONVERT(VARCHAR(5), OpenTime, 108) AS OpenTime,
+                                  CONVERT(VARCHAR(5), CloseTime, 108) AS CloseTime,
+                                  DaysOpen
+                           FROM CityNodes ORDER BY NodeID;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public int GetPendingProductRequestCount(int farmerId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM ProductRequests WHERE FarmerID = @FarmerID AND Status = 'Pending';", conn);
+            cmd.Parameters.AddWithValue("@FarmerID", farmerId);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
+        public DataTable GetProductRequests(int farmerId, bool isAdmin)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT pr.RequestID, pr.ProduceName, c.CategoryName, pr.ImageUrl,
+                                  pr.Description, pr.FarmPricePerKg, pr.RetailPricePerKg,
+                                  pr.Status, pr.AdminNote, pr.CreatedAt, u.FullName AS FarmerName
+                           FROM ProductRequests pr
+                           JOIN Categories c ON pr.CategoryID = c.CategoryID
+                           JOIN Users u ON pr.FarmerID = u.UserID
+                           WHERE (@IsAdmin = 1 OR pr.FarmerID = @FarmerID)
+                           ORDER BY CASE WHEN pr.Status = 'Pending' THEN 0 ELSE 1 END, pr.CreatedAt DESC;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@IsAdmin", isAdmin);
+            cmd.Parameters.AddWithValue("@FarmerID", farmerId);
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void SubmitProductRequest(int farmerId, string produceName, int categoryId, string imageUrl,
+            string description, decimal farmPricePerKg, decimal retailPricePerKg)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlTransaction transaction = conn.BeginTransaction();
+            try
+            {
+                using SqlCommand countCmd = new SqlCommand(
+                    "SELECT COUNT(*) FROM ProductRequests WITH (UPDLOCK, HOLDLOCK) WHERE FarmerID = @FarmerID AND Status = 'Pending';",
+                    conn, transaction);
+                countCmd.Parameters.AddWithValue("@FarmerID", farmerId);
+                if (Convert.ToInt32(countCmd.ExecuteScalar()) >= 5)
+                    throw new InvalidOperationException("You can have up to 5 pending produce requests at a time.");
+
+                string sql = @"INSERT INTO ProductRequests
+                                   (FarmerID, ProduceName, CategoryID, ImageUrl, Description, FarmPricePerKg, RetailPricePerKg)
+                               VALUES
+                                   (@FarmerID, @ProduceName, @CategoryID, @ImageUrl, @Description, @FarmPricePerKg, @RetailPricePerKg);";
+                using SqlCommand cmd = new SqlCommand(sql, conn, transaction);
+                cmd.Parameters.AddWithValue("@FarmerID", farmerId);
+                cmd.Parameters.AddWithValue("@ProduceName", produceName.Trim());
+                cmd.Parameters.AddWithValue("@CategoryID", categoryId);
+                cmd.Parameters.AddWithValue("@ImageUrl", imageUrl.Trim());
+                cmd.Parameters.AddWithValue("@Description", description.Trim());
+                cmd.Parameters.AddWithValue("@FarmPricePerKg", farmPricePerKg);
+                cmd.Parameters.AddWithValue("@RetailPricePerKg", retailPricePerKg);
+                cmd.ExecuteNonQuery();
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+        }
+
+        public void ReviewProductRequest(int requestId, int adminId, bool approve, string adminNote)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlTransaction transaction = conn.BeginTransaction();
+            try
+            {
+                string requestSql = @"SELECT ProduceName, CategoryID, ImageUrl, Description,
+                                             FarmPricePerKg, RetailPricePerKg
+                                      FROM ProductRequests WITH (UPDLOCK, HOLDLOCK)
+                                      WHERE RequestID = @RequestID AND Status = 'Pending';";
+                string produceName;
+                int categoryId;
+                string imageUrl;
+                string description;
+                decimal farmPrice;
+                decimal retailPrice;
+                using (SqlCommand requestCmd = new SqlCommand(requestSql, conn, transaction))
+                {
+                    requestCmd.Parameters.AddWithValue("@RequestID", requestId);
+                    using SqlDataReader reader = requestCmd.ExecuteReader();
+                    if (!reader.Read())
+                        throw new InvalidOperationException("Pending produce request was not found.");
+                    produceName = reader["ProduceName"].ToString() ?? "";
+                    categoryId = Convert.ToInt32(reader["CategoryID"]);
+                    imageUrl = reader["ImageUrl"].ToString() ?? "";
+                    description = reader["Description"].ToString() ?? "";
+                    farmPrice = Convert.ToDecimal(reader["FarmPricePerKg"]);
+                    retailPrice = Convert.ToDecimal(reader["RetailPricePerKg"]);
+                }
+
+                if (approve)
+                {
+                    using SqlCommand duplicateCmd = new SqlCommand(
+                        "SELECT COUNT(*) FROM Produce WHERE LOWER(ProduceName) = LOWER(@ProduceName);", conn, transaction);
+                    duplicateCmd.Parameters.AddWithValue("@ProduceName", produceName);
+                    if (Convert.ToInt32(duplicateCmd.ExecuteScalar()) > 0)
+                        throw new InvalidOperationException("A produce item with this name already exists.");
+
+                    string insertProduceSql = @"INSERT INTO Produce (CategoryID, ProduceName, Unit, ImageUrl, Description)
+                                                VALUES (@CategoryID, @ProduceName, 'Kg', @ImageUrl, @Description);
+                                                SELECT CAST(SCOPE_IDENTITY() AS INT);";
+                    int produceId;
+                    using (SqlCommand insertProduce = new SqlCommand(insertProduceSql, conn, transaction))
+                    {
+                        insertProduce.Parameters.AddWithValue("@CategoryID", categoryId);
+                        insertProduce.Parameters.AddWithValue("@ProduceName", produceName);
+                        insertProduce.Parameters.AddWithValue("@ImageUrl", imageUrl);
+                        insertProduce.Parameters.AddWithValue("@Description", description);
+                        produceId = Convert.ToInt32(insertProduce.ExecuteScalar());
+                    }
+
+                    using (SqlCommand priceCmd = new SqlCommand(
+                        @"INSERT INTO ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurrent)
+                          VALUES (@ProduceID, @FarmPrice, @RetailPrice, 1);
+                          INSERT INTO NodeInventory (NodeID, ProduceID, AvailableKg)
+                          SELECT NodeID, @ProduceID, 0 FROM CityNodes;", conn, transaction))
+                    {
+                        priceCmd.Parameters.AddWithValue("@ProduceID", produceId);
+                        priceCmd.Parameters.AddWithValue("@FarmPrice", farmPrice);
+                        priceCmd.Parameters.AddWithValue("@RetailPrice", retailPrice);
+                        priceCmd.ExecuteNonQuery();
+                    }
+                }
+
+                using SqlCommand reviewCmd = new SqlCommand(
+                    @"UPDATE ProductRequests
+                      SET Status = @Status, AdminNote = @AdminNote,
+                          ReviewedBy = @AdminID, ReviewedAt = GETDATE()
+                      WHERE RequestID = @RequestID AND Status = 'Pending';", conn, transaction);
+                reviewCmd.Parameters.AddWithValue("@Status", approve ? "Approved" : "Rejected");
+                reviewCmd.Parameters.AddWithValue("@AdminNote", adminNote.Trim());
+                reviewCmd.Parameters.AddWithValue("@AdminID", adminId);
+                reviewCmd.Parameters.AddWithValue("@RequestID", requestId);
+                if (reviewCmd.ExecuteNonQuery() != 1)
+                    throw new InvalidOperationException("The request has already been reviewed.");
+
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+        }
+
+        public DataTable GetAnnouncements(string role)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT a.AnnouncementID, a.Title, a.MessageText, a.Audience, a.CreatedAt,
+                                  u.FullName AS AdminName
+                           FROM Announcements a
+                           JOIN Users u ON a.CreatedBy = u.UserID
+                           WHERE a.IsActive = 1
+                             AND (@Role = 'Admin'
+                                  OR a.Audience = 'Everyone'
+                                  OR (@Role = 'Zameendar' AND a.Audience = 'Farmers')
+                                  OR (@Role = 'Customer' AND a.Audience = 'Customers'))
+                           ORDER BY a.CreatedAt DESC;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@Role", role);
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void CreateAnnouncement(int adminId, string title, string messageText, string audience)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "INSERT INTO Announcements (Title, MessageText, Audience, CreatedBy) VALUES (@Title, @MessageText, @Audience, @CreatedBy);", conn);
+            cmd.Parameters.AddWithValue("@Title", title.Trim());
+            cmd.Parameters.AddWithValue("@MessageText", messageText.Trim());
+            cmd.Parameters.AddWithValue("@Audience", audience);
+            cmd.Parameters.AddWithValue("@CreatedBy", adminId);
+            cmd.ExecuteNonQuery();
         }
 
         public (int OrderId, string ReceiptCode) PlaceOrder(int customerId, int nodeId, int produceId, decimal qtyKg, string paymentMethod)
@@ -173,15 +408,15 @@ namespace MandiDirect.Data
             return (Convert.ToInt32(orderIdParam.Value), codeParam.Value?.ToString() ?? "");
         }
 
-        public DataRow? GetReceiptDetails(int orderId)
+        public DataRow? GetReceiptDetails(int orderId, int customerId)
         {
             using SqlConnection conn = OpenConn();
             string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount,
                                   u.FullName AS CustomerName,
                                   cn.CityName, cn.AreaName,
                                   p.ProduceName, oi.QuantityKg, oi.UnitPrice,
-                                  pay.PaymentMethod,
-                                  d.ReceiptCode, d.PickupStatus
+                                  pay.PaymentMethod, pay.AmountPaid, pay.PaidAt,
+                                  d.ReceiptCode, d.PickupStatus, d.CollectedAt
                            FROM Orders o
                            JOIN Users u ON o.CustomerID = u.UserID
                            JOIN CityNodes cn ON o.NodeID = cn.NodeID
@@ -189,10 +424,11 @@ namespace MandiDirect.Data
                            JOIN Produce p ON oi.ProduceID = p.ProduceID
                            JOIN Payments pay ON o.OrderID = pay.OrderID
                            JOIN Deliveries d ON o.OrderID = d.OrderID
-                           WHERE o.OrderID = @OrderID;";
+                           WHERE o.OrderID = @OrderID AND o.CustomerID = @CustomerID;";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@OrderID", orderId);
+            cmd.Parameters.AddWithValue("@CustomerID", customerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
             da.Fill(dt);
@@ -215,6 +451,105 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@CustomerID", customerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void CancelOrder(int orderId, int customerId)
+        {
+            CancelOrderCore(orderId, customerId);
+        }
+
+        public void CancelOrderByAdmin(int orderId)
+        {
+            CancelOrderCore(orderId, null);
+        }
+
+        private void CancelOrderCore(int orderId, int? customerId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlTransaction transaction = conn.BeginTransaction();
+            try
+            {
+                string statusSql = @"SELECT d.PickupStatus
+                                     FROM Orders o
+                                     JOIN Deliveries d WITH (UPDLOCK, HOLDLOCK) ON o.OrderID = d.OrderID
+                                     WHERE o.OrderID = @OrderID
+                                       AND (@CustomerID IS NULL OR o.CustomerID = @CustomerID);";
+                using SqlCommand statusCmd = new SqlCommand(statusSql, conn, transaction);
+                statusCmd.Parameters.AddWithValue("@OrderID", orderId);
+                statusCmd.Parameters.Add(new SqlParameter("@CustomerID", SqlDbType.Int)
+                {
+                    Value = customerId.HasValue ? (object)customerId.Value : DBNull.Value
+                });
+                string? status = statusCmd.ExecuteScalar()?.ToString();
+
+                if (status == null)
+                    throw new Exception("Order was not found.");
+                if (status != "ReadyForPickup")
+                    throw new Exception("This order can no longer be cancelled.");
+
+                string stockSql = @"SELECT o.NodeID, oi.ProduceID, oi.QuantityKg
+                                    FROM Orders o
+                                    JOIN OrderItems oi ON o.OrderID = oi.OrderID
+                                    WHERE o.OrderID = @OrderID;";
+                using SqlCommand stockCmd = new SqlCommand(stockSql, conn, transaction);
+                stockCmd.Parameters.AddWithValue("@OrderID", orderId);
+                using SqlDataReader reader = stockCmd.ExecuteReader();
+                if (!reader.Read())
+                    throw new Exception("Order details were not found.");
+
+                int nodeId = Convert.ToInt32(reader["NodeID"]);
+                int produceId = Convert.ToInt32(reader["ProduceID"]);
+                decimal quantityKg = Convert.ToDecimal(reader["QuantityKg"]);
+                reader.Close();
+
+                using (SqlCommand stockUpdate = new SqlCommand(
+                    @"UPDATE NodeInventory SET AvailableKg = AvailableKg + @QuantityKg
+                      WHERE NodeID = @NodeID AND ProduceID = @ProduceID;",
+                    conn, transaction))
+                {
+                    stockUpdate.Parameters.AddWithValue("@NodeID", nodeId);
+                    stockUpdate.Parameters.AddWithValue("@ProduceID", produceId);
+                    stockUpdate.Parameters.AddWithValue("@QuantityKg", quantityKg);
+                    stockUpdate.ExecuteNonQuery();
+                }
+
+                using (SqlCommand cancelCmd = new SqlCommand(
+                    @"UPDATE Deliveries
+                      SET PickupStatus = 'Cancelled', CollectedAt = NULL
+                      WHERE OrderID = @OrderID AND PickupStatus = 'ReadyForPickup';", conn, transaction))
+                {
+                    cancelCmd.Parameters.AddWithValue("@OrderID", orderId);
+                    if (cancelCmd.ExecuteNonQuery() != 1)
+                        throw new InvalidOperationException("The order status changed; refresh and try again.");
+                }
+
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+        }
+
+        public DataTable GetAllOrders()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount,
+                                  u.FullName AS CustomerName, cn.AreaName,
+                                  p.ProduceName, oi.QuantityKg,
+                                  d.ReceiptCode, d.PickupStatus
+                           FROM Orders o
+                           JOIN Users u ON o.CustomerID = u.UserID
+                           JOIN CityNodes cn ON o.NodeID = cn.NodeID
+                           JOIN OrderItems oi ON o.OrderID = oi.OrderID
+                           JOIN Produce p ON oi.ProduceID = p.ProduceID
+                           JOIN Deliveries d ON o.OrderID = d.OrderID
+                           ORDER BY o.OrderDate DESC;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
@@ -251,6 +586,25 @@ namespace MandiDirect.Data
             return dt;
         }
 
+        public DataTable GetSupplyBatches(int zameendarId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT sb.BatchID, u.FullName AS FarmerName, cn.AreaName,
+                                  p.ProduceName, sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status
+                           FROM SupplyBatches sb
+                           JOIN Users u ON sb.ZameendarID = u.UserID
+                           JOIN CityNodes cn ON sb.NodeID = cn.NodeID
+                           JOIN Produce p ON sb.ProduceID = p.ProduceID
+                           WHERE sb.ZameendarID = @ZameendarID
+                           ORDER BY sb.BatchID DESC;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@ZameendarID", zameendarId);
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
         public void ApproveBatch(int batchId)
         {
             using SqlConnection conn = OpenConn();
@@ -273,7 +627,30 @@ namespace MandiDirect.Data
         public DataTable GetNotifications()
         {
             using SqlConnection conn = OpenConn();
-            string sql = "SELECT AlertID, Message, CreatedAt FROM InventoryAlerts ORDER BY AlertID DESC;";
+            string sql = @"SELECT a.AlertID, a.NodeID, a.ProduceID, a.Message, a.CreatedAt,
+                                  n.AreaName, p.ProduceName
+                           FROM InventoryAlerts a
+                           JOIN CityNodes n ON a.NodeID = n.NodeID
+                           JOIN Produce p ON a.ProduceID = p.ProduceID
+                           WHERE a.IsRead = 0
+                           ORDER BY a.CreatedAt DESC;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void MarkNotificationsRead()
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("UPDATE InventoryAlerts SET IsRead = 1 WHERE IsRead = 0;", conn);
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetMessageContacts()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = "SELECT UserID, FullName, Role FROM Users WHERE Role <> 'Admin' ORDER BY FullName;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);
@@ -284,13 +661,15 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             string sql = role == "Admin"
-                ? @"SELECT m.MessageID, s.FullName AS SenderName, s.UserID AS SenderID, r.FullName AS ReceiverName,
+                ? @"SELECT m.MessageID, s.FullName AS SenderName, s.UserID AS SenderID,
+                           r.FullName AS ReceiverName, r.UserID AS ReceiverID,
                            m.Subject, m.MessageText, m.SentAt
                     FROM SupportMessages m
                     JOIN Users s ON m.SenderID = s.UserID
                     JOIN Users r ON m.ReceiverID = r.UserID
                     ORDER BY m.SentAt DESC;"
-                : @"SELECT m.MessageID, s.FullName AS SenderName, s.UserID AS SenderID, r.FullName AS ReceiverName,
+                : @"SELECT m.MessageID, s.FullName AS SenderName, s.UserID AS SenderID,
+                           r.FullName AS ReceiverName, r.UserID AS ReceiverID,
                            m.Subject, m.MessageText, m.SentAt
                     FROM SupportMessages m
                     JOIN Users s ON m.SenderID = s.UserID

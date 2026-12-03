@@ -5,11 +5,12 @@
     int categoryId = ViewBag.CategoryId ?? 0;
     string keyword = ViewBag.Keyword ?? "";
     DataTable produce = ViewBag.Produce as DataTable ?? new DataTable();
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
 }
 
 <div class="page-header">
     <h1 class="page-title">Browse &amp; Order Fresh Produce</h1>
-    <p class="page-subtitle">Search by produce name, filter by category, and pick up from your selected City Hub</p>
+    <p class="page-subtitle">Search by produce name, filter by category, and pick up from your selected City Hub. Card and wallet payments are simulated for this project; no real money is charged.</p>
 </div>
 
 <div class="panel-card">
@@ -17,8 +18,12 @@
         <div style="min-width:200px;">
             <label for="nodeId">City Pickup Hub</label>
             <select id="nodeId" name="nodeId" class="input-control">
-                <option value="1" selected="@(nodeId == 1)">Lahore - Model Town Hub</option>
-                <option value="2" selected="@(nodeId == 2)">Lahore - Johar Town Hub</option>
+                @foreach (DataRow node in cityNodes.Rows)
+                {
+                    <option value="@node["NodeID"]" selected="@(nodeId == Convert.ToInt32(node["NodeID"]))">
+                        @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])
+                    </option>
+                }
             </select>
         </div>
 
@@ -59,6 +64,7 @@ else
                 <div class="produce-body">
                     <span class="tag-pill">@r["CategoryName"]</span>
                     <h3 style="margin:8px 0 4px 0; font-size:17px;">@r["ProduceName"]</h3>
+                    <p style="font-size:13px;color:#6b7280;">@r["Description"]</p>
                     <div style="color:#15803d; font-weight:700; font-size:16px; margin-bottom:4px;">
                         Rs. @r["RetailPricePerKg"] / Kg
                     </div>
@@ -67,14 +73,15 @@ else
                     </div>
 
                     <form method="post" action="/Mandi/PlaceOrder">
+                        @Html.AntiForgeryToken()
                         <input type="hidden" name="nodeId" value="@nodeId" />
                         <input type="hidden" name="produceId" value="@r["ProduceID"]" />
 
                         <div style="display:flex; gap:8px; margin-bottom:10px;">
                             <input type="number" step="0.5" min="0.5" max="@r["AvailableKg"]" name="qtyKg" value="1" class="input-control" style="width:85px;" required />
                             <select name="paymentMethod" class="input-control">
-                                <option value="Card">Card</option>
-                                <option value="MobileWallet">Mobile Wallet</option>
+                                <option value="Card">Demo Card Payment</option>
+                                <option value="MobileWallet">Demo Mobile Wallet</option>
                             </select>
                         </div>
 
