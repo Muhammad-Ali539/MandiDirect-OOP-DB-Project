@@ -3,6 +3,7 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable alerts = ViewBag.Notifications as DataTable ?? new DataTable();
     DataTable announcements = ViewBag.Announcements as DataTable ?? new DataTable();
+    DataTable unreadMessages = ViewBag.UnreadMessages as DataTable ?? new DataTable();
     string role = ViewBag.UserRole ?? "";
 }
 
@@ -54,6 +55,26 @@
                 <small>From @item["AdminName"] · @Convert.ToDateTime(item["CreatedAt"]).ToString("dd MMM yyyy h:mm tt")</small>
             </article>
         }
+    }
+</div>
+
+<div class="panel-card">
+    <h2 class="panel-title">Unread Messages (@unreadMessages.Rows.Count)</h2>
+    @if (unreadMessages.Rows.Count == 0)
+    {
+        <p>No unread messages.</p>
+    }
+    else
+    {
+        @foreach (DataRow message in unreadMessages.Rows)
+        {
+            <article style="border-left:4px solid #16a34a;background:#f0fdf4;padding:14px 18px;margin-bottom:12px;border-radius:6px;">
+                <h3 style="margin:0 0 6px;">@message["Subject"] <span class="tag-pill">From @message["SenderName"]</span></h3>
+                <p style="margin:0 0 8px;">@message["MessageText"]</p>
+                <small>@Convert.ToDateTime(message["SentAt"]).ToString("dd MMM yyyy h:mm tt")</small>
+            </article>
+        }
+        <a href="/Mandi/Messages" class="btn-primary" style="display:inline-block;text-decoration:none;">Open Support Centre</a>
     }
 </div>
 

@@ -48,7 +48,8 @@
 1. For a new setup, open **SQL Server Management Studio (SSMS)** and execute `Database/Mandi direct db.sql` to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
 2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
 3. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
-4. Open the project folder in **VS Code** and run:
+4. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.
+5. Open the project folder in **VS Code** and run:
    ```bash
    dotnet restore
    dotnet run

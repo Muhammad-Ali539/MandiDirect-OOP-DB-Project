@@ -41,16 +41,19 @@ namespace MandiDirect.Controllers
         private void LoadLayoutData(string activePage)
         {
             ViewBag.ActivePage = activePage;
-            ViewBag.UserId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            ViewBag.UserId = userId;
             ViewBag.UserName = HttpContext.Session.GetString("UserName") ?? "";
             ViewBag.UserEmail = HttpContext.Session.GetString("UserEmail") ?? "";
             ViewBag.UserPhone = HttpContext.Session.GetString("UserPhone") ?? "";
             ViewBag.UserRole = HttpContext.Session.GetString("UserRole") ?? "";
             ViewBag.CityArea = HttpContext.Session.GetString("CityArea") ?? "";
             string role = HttpContext.Session.GetString("UserRole") ?? "";
-            ViewBag.Notifications = role == "Admin" || role == "NodeManager"
+            DataTable notifications = role == "Admin" || role == "NodeManager"
                 ? _db.GetNotifications()
                 : new DataTable();
+            ViewBag.Notifications = notifications;
+            ViewBag.NotificationCount = notifications.Rows.Count + _db.GetUnreadMessageCount(userId);
         }
 
         [HttpGet]
@@ -70,6 +73,15 @@ namespace MandiDirect.Controllers
                 : _db.GetSupplyBatches();
             ViewBag.MessageCount = _db.GetUserMessages(userId, role).Rows.Count;
 
+            return View();
+        }
+
+        [HttpGet]
+        public IActionResult HubLocations()
+        {
+            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
+            LoadLayoutData("HubLocations");
+            ViewBag.CityNodes = _db.GetCityNodes();
             return View();
         }
 
@@ -434,10 +446,11 @@ namespace MandiDirect.Controllers
         public IActionResult Messages()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadLayoutData("Messages");
-
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
             string role = HttpContext.Session.GetString("UserRole") ?? "";
+            _db.MarkUserMessagesRead(userId);
+            LoadLayoutData("Messages");
+
             ViewBag.Messages = _db.GetUserMessages(userId, role);
             ViewBag.MessageContacts = role == "Admin" ? _db.GetMessageContacts() : new DataTable();
             return View();
@@ -466,8 +479,24 @@ namespace MandiDirect.Controllers
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
             LoadLayoutData("Notifications");
             string role = HttpContext.Session.GetString("UserRole") ?? "";
+            int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
             ViewBag.Announcements = _db.GetAnnouncements(role);
+            ViewBag.UnreadMessages = _db.GetUnreadMessages(userId);
             return View();
+        }
+
+        [HttpGet]
+        public IActionResult UnreadNotificationCount()
+        {
+            if (!IsLoggedIn()) return Unauthorized();
+
+            int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            string role = HttpContext.Session.GetString("UserRole") ?? "";
+            int alertCount = role == "Admin" || role == "NodeManager"
+                ? _db.GetNotifications().Rows.Count
+                : 0;
+            int messageCount = _db.GetUnreadMessageCount(userId);
+            return Json(new { count = alertCount + messageCount });
         }
 
         [HttpPost]

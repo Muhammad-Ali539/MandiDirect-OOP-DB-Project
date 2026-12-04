@@ -4,7 +4,7 @@
     string userRole = ViewBag.UserRole ?? "Customer";
     string activePage = ViewBag.ActivePage ?? "Dashboard";
     DataTable notifications = ViewBag.Notifications as DataTable ?? new DataTable();
-    int alertCount = notifications.Rows.Count;
+    int notificationCount = ViewBag.NotificationCount ?? notifications.Rows.Count;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -27,6 +27,7 @@
                 <nav class="nav-list">
                     <a href="/Mandi/Dashboard" class="nav-item @(activePage == "Dashboard" ? "active" : "")">Overview</a>
                     <a href="/Mandi/Profile" class="nav-item @(activePage == "Profile" ? "active" : "")">Account Details</a>
+                    <a href="/Mandi/HubLocations" class="nav-item @(activePage == "HubLocations" ? "active" : "")">Hub Locations</a>
 
                     @if (userRole == "Customer")
                     {
@@ -50,7 +51,7 @@
 
                     <a href="/Mandi/Messages" class="nav-item @(activePage == "Messages" ? "active" : "")">Support Centre</a>
                     <a href="/Mandi/Notifications" class="nav-item @(activePage == "Notifications" ? "active" : "")">
-                        Notifications (@alertCount)
+                        Notifications (<span id="notification-count">@notificationCount</span>)
                     </a>
                 </nav>
             </div>
@@ -77,5 +78,26 @@
             @RenderBody()
         </main>
     </div>
+    <script>
+        async function refreshNotificationCount() {
+            try {
+                const response = await fetch("/Mandi/UnreadNotificationCount", { cache: "no-store" });
+                if (!response.ok) {
+                    throw new Error(`Notification count request failed (${response.status}).`);
+                }
+
+                const result = await response.json();
+                if (!Number.isInteger(result.count) || result.count < 0) {
+                    throw new Error("The notification count response was invalid.");
+                }
+
+                document.getElementById("notification-count").textContent = result.count;
+            } catch (error) {
+                console.error("Unable to refresh the notification count.", error);
+            }
+        }
+
+        window.setInterval(refreshNotificationCount, 30000);
+    </script>
 </body>
 </html>

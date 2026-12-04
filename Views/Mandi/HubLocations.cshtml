@@ -1,0 +1,118 @@
+@using System.Data
+@using System.Text.Json
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
+    var hubs = cityNodes.Rows.Cast<DataRow>().Select(node => new
+    {
+        id = Convert.ToInt32(node["NodeID"]),
+        city = node["CityName"].ToString(),
+        area = node["AreaName"].ToString(),
+        address = $"{node["AreaName"]}, {node["CityName"]}, Pakistan",
+        openTime = node["OpenTime"].ToString(),
+        closeTime = node["CloseTime"].ToString(),
+        daysOpen = node["DaysOpen"].ToString()
+    }).ToList();
+}
+
+<div class="page-header">
+    <h1 class="page-title">City Hub Locations</h1>
+    <p class="page-subtitle">Select a hub to view its details and offline map image.</p>
+</div>
+
+@if (hubs.Count == 0)
+{
+    <div class="panel-card">There are no city hubs to display yet.</div>
+}
+else
+{
+    @foreach (var cityGroup in hubs.GroupBy(hub => hub.city))
+    {
+        <div class="panel-card hub-directory">
+            <h2 class="panel-title">@cityGroup.Key</h2>
+            <ul class="hub-directory-list">
+                @foreach (var hub in cityGroup)
+                {
+                    <li>
+                        <button type="button" class="hub-directory-link" data-hub-id="@hub.id">
+                            @hub.area
+                        </button>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
+    <div id="hub-details-backdrop" class="hub-modal-backdrop" hidden>
+        <section class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title">
+            <header class="hub-modal-header">
+                <h2 id="hub-modal-title">Hub Details</h2>
+                <button id="hub-modal-close" type="button" class="hub-modal-close" aria-label="Close details">&times;</button>
+            </header>
+            <div class="hub-modal-content">
+                <div class="hub-modal-details">
+                    <p><strong>City:</strong> <span id="hub-city"></span></p>
+                    <p><strong>Location:</strong> <a id="hub-google-maps-link" target="_blank" rel="noopener noreferrer"></a></p>
+                    <p><strong>Hours:</strong> <span id="hub-hours"></span></p>
+                </div>
+                <div class="hub-modal-map">
+                    <img id="hub-map-image" alt="" hidden />
+                    <p id="hub-map-placeholder">Select a hub to view its map image.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const hubs = @Html.Raw(JsonSerializer.Serialize(hubs));
+        const backdrop = document.getElementById("hub-details-backdrop");
+        const mapImage = document.getElementById("hub-map-image");
+        const mapPlaceholder = document.getElementById("hub-map-placeholder");
+
+        function showHub(hub) {
+            document.getElementById("hub-modal-title").textContent = hub.area;
+            document.getElementById("hub-city").textContent = hub.city;
+            document.getElementById("hub-hours").textContent =
+                `${hub.daysOpen}: ${hub.openTime}–${hub.closeTime}`;
+
+            const mapLink = document.getElementById("hub-google-maps-link");
+            mapLink.href = `https://www.google.com/maps?q=${encodeURIComponent(hub.address)}`;
+            mapLink.textContent = hub.address;
+
+            const imageName = hub.area.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+            mapImage.hidden = true;
+            mapPlaceholder.textContent = `Offline map image not found: wwwroot/images/hub-maps/${imageName}.png`;
+            mapPlaceholder.hidden = false;
+            mapImage.onload = () => {
+                mapImage.hidden = false;
+                mapPlaceholder.hidden = true;
+            };
+            mapImage.onerror = () => {
+                mapImage.hidden = true;
+                mapPlaceholder.hidden = false;
+            };
+            mapImage.src = `/images/hub-maps/${imageName}.png`;
+            backdrop.hidden = false;
+            document.getElementById("hub-modal-close").focus();
+        }
+
+        document.querySelectorAll("[data-hub-id]").forEach(button => {
+            button.addEventListener("click", () => {
+                const hub = hubs.find(item => item.id === Number(button.dataset.hubId));
+                if (hub) showHub(hub);
+            });
+        });
+
+        function closeHubDetails() {
+            backdrop.hidden = true;
+        }
+
+        document.getElementById("hub-modal-close").addEventListener("click", closeHubDetails);
+        backdrop.addEventListener("click", event => {
+            if (event.target === backdrop) closeHubDetails();
+        });
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape" && !backdrop.hidden) closeHubDetails();
+        });
+    </script>
+}

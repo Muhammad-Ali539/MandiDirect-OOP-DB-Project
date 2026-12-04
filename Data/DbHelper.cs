@@ -647,6 +647,40 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
+        public int GetUnreadMessageCount(int userId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM SupportMessages WHERE ReceiverID = @UserID AND IsRead = 0;", conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
+        public DataTable GetUnreadMessages(int userId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT m.MessageID, s.FullName AS SenderName, m.Subject, m.MessageText, m.SentAt
+                           FROM SupportMessages m
+                           JOIN Users s ON m.SenderID = s.UserID
+                           WHERE m.ReceiverID = @UserID AND m.IsRead = 0
+                           ORDER BY m.SentAt DESC;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void MarkUserMessagesRead(int userId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "UPDATE SupportMessages SET IsRead = 1 WHERE ReceiverID = @UserID AND IsRead = 0;", conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            cmd.ExecuteNonQuery();
+        }
+
         public DataTable GetMessageContacts()
         {
             using SqlConnection conn = OpenConn();

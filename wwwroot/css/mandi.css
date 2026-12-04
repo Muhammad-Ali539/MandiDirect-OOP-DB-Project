@@ -334,6 +334,128 @@ label {
     margin-bottom: 20px;
 }
 
+.hub-directory {
+    max-width: 520px;
+}
+
+.hub-directory-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.hub-directory-link {
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: #374151;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.hub-directory-link:hover {
+    color: #15803d;
+    text-decoration: underline;
+}
+
+.hub-modal-backdrop[hidden],
+.hub-modal-map img[hidden] {
+    display: none;
+}
+
+.hub-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgb(0 0 0 / 55%);
+}
+
+.hub-modal {
+    width: min(100%, 1100px);
+    max-height: 90vh;
+    overflow: auto;
+    background: #ffffff;
+    box-shadow: 0 20px 50px rgb(0 0 0 / 25%);
+}
+
+.hub-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 28px;
+}
+
+.hub-modal-header h2 {
+    margin: 0;
+    color: #111827;
+    font-size: 23px;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.hub-modal-close {
+    border: 0;
+    background: transparent;
+    color: #374151;
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.hub-modal-content {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(0, 1.8fr);
+    gap: 24px;
+    padding: 8px 28px 28px;
+}
+
+.hub-modal-details p {
+    margin: 0 0 20px;
+    line-height: 1.6;
+}
+
+.hub-modal-details a {
+    color: #2563eb;
+    overflow-wrap: anywhere;
+}
+
+.hub-modal-map {
+    display: flex;
+    min-height: 500px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #f3f4f6;
+    color: #6b7280;
+    text-align: center;
+}
+
+.hub-modal-map img {
+    width: 100%;
+    height: 100%;
+    max-height: 65vh;
+    object-fit: contain;
+}
+
+.hub-modal-map p {
+    padding: 20px;
+}
+
+@media (max-width: 700px) {
+    .hub-modal-content {
+        grid-template-columns: 1fr;
+    }
+
+    .hub-modal-map {
+        min-height: 320px;
+    }
+}
+
 .panel-title {
     margin: 0 0 14px 0;
     font-size: 17px;
