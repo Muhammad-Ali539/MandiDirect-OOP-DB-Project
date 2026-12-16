@@ -2,7 +2,7 @@
   "version": 4,
   "targets": {
     "net10.0": {
-      "Microsoft.Bcl.Cryptography/10.0.15": {
+      "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
         "type": "package",
         "compile": {
           "lib/net10.0/Microsoft.Bcl.Cryptography.dll": {
@@ -15,7 +15,7 @@
           }
         },
         "build": {
-          "buildTransitive/net8.0/_._": {}
+          "buildTransitive/net10.0/_._": {}
         }
       },
       "Microsoft.Data.SqlClient/8.0.0": {
@@ -245,33 +245,31 @@
     }
   },
   "libraries": {
-    "Microsoft.Bcl.Cryptography/10.0.15": {
-      "sha512": "hJw6ERV3MBPjI/nhGPAUQMLBhc0xu2UPxcUuKPgrhsGiV0uKEcZknXICvo14PL+v37U9SdZFCUYo19qbkvLg3A==",
+    "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
+      "sha512": "clHP5joGX7jUE/R9xRWAHm7mqHahSIyrme7myp4zoBfhkeFGd7vckPN0vRegMqVOWnliO5vO89AIAKwdYfP4Hg==",
       "type": "package",
-      "path": "microsoft.bcl.cryptography/10.0.15",
+      "path": "microsoft.bcl.cryptography/11.0.0-rc.3.26522.148",
       "files": [
         ".nupkg.metadata",
         ".signature.p7s",
         "Icon.png",
         "PACKAGE.md",
         "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/net10.0/_._",
         "buildTransitive/net461/Microsoft.Bcl.Cryptography.targets",
         "buildTransitive/net462/_._",
-        "buildTransitive/net8.0/_._",
         "buildTransitive/netcoreapp2.0/Microsoft.Bcl.Cryptography.targets",
         "lib/net10.0/Microsoft.Bcl.Cryptography.dll",
         "lib/net10.0/Microsoft.Bcl.Cryptography.xml",
+        "lib/net11.0/Microsoft.Bcl.Cryptography.dll",
+        "lib/net11.0/Microsoft.Bcl.Cryptography.xml",
         "lib/net462/Microsoft.Bcl.Cryptography.dll",
         "lib/net462/Microsoft.Bcl.Cryptography.xml",
-        "lib/net8.0/Microsoft.Bcl.Cryptography.dll",
-        "lib/net8.0/Microsoft.Bcl.Cryptography.xml",
-        "lib/net9.0/Microsoft.Bcl.Cryptography.dll",
-        "lib/net9.0/Microsoft.Bcl.Cryptography.xml",
         "lib/netstandard2.0/Microsoft.Bcl.Cryptography.dll",
         "lib/netstandard2.0/Microsoft.Bcl.Cryptography.xml",
         "lib/netstandard2.1/Microsoft.Bcl.Cryptography.dll",
         "lib/netstandard2.1/Microsoft.Bcl.Cryptography.xml",
-        "microsoft.bcl.cryptography.10.0.15.nupkg.sha512",
+        "microsoft.bcl.cryptography.11.0.0-rc.3.26522.148.nupkg.sha512",
         "microsoft.bcl.cryptography.nuspec",
         "useSharedDesignerContext.txt"
       ]
@@ -539,6 +537,7 @@
   },
   "projectFileDependencyGroups": {
     "net10.0": [
+      "Microsoft.Bcl.Cryptography >= 11.0.0-rc.3.26522.148",
       "Microsoft.Data.SqlClient >= 8.0.0"
     ]
   },
@@ -587,6 +586,10 @@
         "framework": "net10.0",
         "targetAlias": "net10.0",
         "dependencies": {
+          "Microsoft.Bcl.Cryptography": {
+            "target": "Package",
+            "version": "[11.0.0-rc.3.26522.148, )"
+          },
           "Microsoft.Data.SqlClient": {
             "target": "Package",
             "version": "[8.0.0, )"

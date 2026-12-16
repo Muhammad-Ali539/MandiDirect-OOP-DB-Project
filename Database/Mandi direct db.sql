@@ -22,7 +22,7 @@ CREATE TABLE Users (
     UserID INT PRIMARY KEY IDENTITY(1,1),
     FullName NVARCHAR(100) NOT NULL,
     Email NVARCHAR(100) NOT NULL UNIQUE,
-    Password NVARCHAR(100) NOT NULL,
+    Password NVARCHAR(256) NOT NULL,
     Phone NVARCHAR(20) NOT NULL,
     Role NVARCHAR(20) NOT NULL CHECK (Role IN ('Admin', 'Zameendar', 'NodeManager', 'Customer')),
     SecurityQuestion NVARCHAR(150) NOT NULL DEFAULT 'What is your favorite city?',
@@ -182,6 +182,15 @@ CREATE TABLE Announcements (
     FOREIGN KEY (CreatedBy) REFERENCES Users(UserID),
     CONSTRAINT CK_Announcements_Audience CHECK (Audience IN ('Farmers', 'Customers', 'Everyone'))
 );
+
+CREATE TABLE AnnouncementReads (
+    UserID INT NOT NULL,
+    AnnouncementID INT NOT NULL,
+    ReadAt DATETIME NOT NULL DEFAULT GETDATE(),
+    PRIMARY KEY (UserID, AnnouncementID),
+    FOREIGN KEY (UserID) REFERENCES Users(UserID),
+    FOREIGN KEY (AnnouncementID) REFERENCES Announcements(AnnouncementID)
+);
 GO
 
 -- =============================================
@@ -222,7 +231,7 @@ GO
 CREATE PROCEDURE sp_RegisterUser
     @FullName NVARCHAR(100),
     @Email NVARCHAR(100),
-    @Password NVARCHAR(100),
+    @Password NVARCHAR(256),
     @Phone NVARCHAR(20),
     @Role NVARCHAR(20),
     @SecurityQuestion NVARCHAR(150),

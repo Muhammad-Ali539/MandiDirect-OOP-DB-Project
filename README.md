@@ -36,7 +36,7 @@
 
 ## Database & OOP Architecture
 
-* **3NF Relational Schema (15 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, `SupportMessages`, `ProductRequests`, and `Announcements`.
+* **3NF Relational Schema (16 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, `SupportMessages`, `ProductRequests`, `Announcements`, and `AnnouncementReads` (per-user announcement read state).
 * **Triggers:** `trg_DeductStock` (auto-deducts node stock on order) and `trg_LowStockAlert` (logs alerts when stock drops below 15 Kg).
 * **Stored Procedures:** `sp_RegisterUser`, `sp_PlaceOrder` (transactional order + payment + receipt generation), `sp_ApproveBatch`, and `sp_VerifyReceipt`.
 * **OOP Concepts:** Inheritance (`User` base class extended by `Admin`, `Zameendar`, `NodeManager`, `Customer`), Polymorphism (`GetHomePage()`, `IPayment` interface, overloaded `SearchProduce`), and Encapsulation (`StockItem`).
@@ -46,10 +46,11 @@
 ## How to Run Locally
 
 1. For a new setup, open **SQL Server Management Studio (SSMS)** and execute `Database/Mandi direct db.sql` to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
-2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
+2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements and per-user announcement read tracking, the password-hash column size, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
 3. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
-4. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.
-5. Open the project folder in **VS Code** and run:
+4. New passwords are stored as ASP.NET password hashes. Existing plaintext passwords are upgraded to hashes when those users next sign in; seeded accounts continue to work for that first sign-in.
+5. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.
+6. Open the project folder in **VS Code** and run:
    ```bash
    dotnet restore
    dotnet run

@@ -53,7 +53,9 @@ namespace MandiDirect.Controllers
                 ? _db.GetNotifications()
                 : new DataTable();
             ViewBag.Notifications = notifications;
-            ViewBag.NotificationCount = notifications.Rows.Count + _db.GetUnreadMessageCount(userId);
+            ViewBag.NotificationCount = notifications.Rows.Count
+                + _db.GetUnreadMessageCount(userId)
+                + _db.GetUnreadAnnouncementCount(userId, role);
         }
 
         [HttpGet]
@@ -299,6 +301,7 @@ namespace MandiDirect.Controllers
             if (accessError != null) return accessError;
             LoadLayoutData("AdminProductRequests");
             ViewBag.Requests = _db.GetProductRequests(0, true);
+            ViewBag.PendingRequestCount = _db.GetPendingAdminProductRequestCount();
             return View();
         }
 
@@ -477,9 +480,10 @@ namespace MandiDirect.Controllers
         public IActionResult Notifications()
         {
             if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            LoadLayoutData("Notifications");
             string role = HttpContext.Session.GetString("UserRole") ?? "";
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            _db.MarkAnnouncementsRead(userId, role);
+            LoadLayoutData("Notifications");
             ViewBag.Announcements = _db.GetAnnouncements(role);
             ViewBag.UnreadMessages = _db.GetUnreadMessages(userId);
             return View();
@@ -496,7 +500,8 @@ namespace MandiDirect.Controllers
                 ? _db.GetNotifications().Rows.Count
                 : 0;
             int messageCount = _db.GetUnreadMessageCount(userId);
-            return Json(new { count = alertCount + messageCount });
+            int announcementCount = _db.GetUnreadAnnouncementCount(userId, role);
+            return Json(new { count = alertCount + messageCount + announcementCount });
         }
 
         [HttpPost]

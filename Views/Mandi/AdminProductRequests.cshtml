@@ -2,11 +2,12 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable requests = ViewBag.Requests as DataTable ?? new DataTable();
+    int pendingCount = ViewBag.PendingRequestCount ?? 0;
 }
 
 <div class="page-header">
     <h1 class="page-title">Produce Requests</h1>
-    <p class="page-subtitle">Review farmer suggestions before adding them to the shared catalog.</p>
+    <p class="page-subtitle">Review farmer suggestions before adding them to the shared catalog. @pendingCount pending.</p>
 </div>
 
 <div class="panel-card">

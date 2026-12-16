@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "BMUJRsGU9LE=",
+  "dgSpecHash": "FAF0+wfuRJU=",
   "success": true,
   "projectFilePath": "F:\\Mandi Direct\\MandiDirect-OOP-DB-Project\\MandiDirect.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\koki\\.nuget\\packages\\microsoft.bcl.cryptography\\10.0.15\\microsoft.bcl.cryptography.10.0.15.nupkg.sha512",
+    "C:\\Users\\koki\\.nuget\\packages\\microsoft.bcl.cryptography\\11.0.0-rc.3.26522.148\\microsoft.bcl.cryptography.11.0.0-rc.3.26522.148.nupkg.sha512",
     "C:\\Users\\koki\\.nuget\\packages\\microsoft.data.sqlclient\\8.0.0\\microsoft.data.sqlclient.8.0.0.nupkg.sha512",
     "C:\\Users\\koki\\.nuget\\packages\\microsoft.data.sqlclient.extensions.abstractions\\8.0.0\\microsoft.data.sqlclient.extensions.abstractions.8.0.0.nupkg.sha512",
     "C:\\Users\\koki\\.nuget\\packages\\microsoft.data.sqlclient.internal.logging\\8.0.0\\microsoft.data.sqlclient.internal.logging.8.0.0.nupkg.sha512",

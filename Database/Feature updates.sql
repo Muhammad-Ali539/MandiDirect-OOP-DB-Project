@@ -1,6 +1,9 @@
 USE MandiDirectDB;
 GO
 
+ALTER TABLE dbo.Users ALTER COLUMN Password NVARCHAR(256) NOT NULL;
+GO
+
 IF COL_LENGTH('dbo.Produce', 'Description') IS NULL
     ALTER TABLE dbo.Produce ADD Description NVARCHAR(500) NOT NULL
         CONSTRAINT DF_Produce_Description DEFAULT '' WITH VALUES;
@@ -70,6 +73,19 @@ IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_Announcement
     ALTER TABLE dbo.Announcements
         ADD CONSTRAINT CK_Announcements_Audience
         CHECK (Audience IN ('Farmers', 'Customers', 'Everyone'));
+GO
+
+IF OBJECT_ID('dbo.AnnouncementReads', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AnnouncementReads (
+        UserID INT NOT NULL,
+        AnnouncementID INT NOT NULL,
+        ReadAt DATETIME NOT NULL DEFAULT GETDATE(),
+        PRIMARY KEY (UserID, AnnouncementID),
+        FOREIGN KEY (UserID) REFERENCES dbo.Users(UserID),
+        FOREIGN KEY (AnnouncementID) REFERENCES dbo.Announcements(AnnouncementID)
+    );
+END;
 GO
 
 DECLARE @ManagerID INT;
@@ -156,7 +172,7 @@ GO
 ALTER PROCEDURE dbo.sp_RegisterUser
     @FullName NVARCHAR(100),
     @Email NVARCHAR(100),
-    @Password NVARCHAR(100),
+    @Password NVARCHAR(256),
     @Phone NVARCHAR(20),
     @Role NVARCHAR(20),
     @SecurityQuestion NVARCHAR(150),

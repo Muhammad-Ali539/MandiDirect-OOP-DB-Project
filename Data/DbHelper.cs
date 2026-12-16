@@ -1,5 +1,6 @@
 using System;
 using System.Data;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using MandiDirect.Models;
@@ -9,11 +10,13 @@ namespace MandiDirect.Data
     public class DbHelper
     {
         private readonly string _connString;
+        private readonly IPasswordHasher<User> _passwordHasher;
 
-        public DbHelper(IConfiguration config)
+        public DbHelper(IConfiguration config, IPasswordHasher<User> passwordHasher)
         {
             _connString = config.GetConnectionString("DefaultConnection")
                 ?? throw new Exception("DefaultConnection missing in appsettings.json.");
+            _passwordHasher = passwordHasher;
         }
 
         private SqlConnection OpenConn()
@@ -23,15 +26,17 @@ namespace MandiDirect.Data
             return conn;
         }
 
-        public void RegisterUser(string fullName, string email, string password, string phone, string role, string question, string answer, string cityArea)
+        public void RegisterUser(string fullName, string email, string password, string phone, string role,
+            string question, string answer, string cityArea)
         {
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_RegisterUser", conn);
             cmd.CommandType = CommandType.StoredProcedure;
 
+            string passwordHash = _passwordHasher.HashPassword(new User(), password);
             cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
             cmd.Parameters.AddWithValue("@Email", email.Trim().ToLowerInvariant());
-            cmd.Parameters.AddWithValue("@Password", password);
+            cmd.Parameters.AddWithValue("@Password", passwordHash);
             cmd.Parameters.AddWithValue("@Phone", phone.Trim());
             cmd.Parameters.AddWithValue("@Role", role);
             cmd.Parameters.AddWithValue("@SecurityQuestion", question);
@@ -62,32 +67,54 @@ namespace MandiDirect.Data
         public User? Login(string email, string password)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea
-                           FROM Users WHERE Email = @Email AND Password = @Password;";
+            string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea, Password
+                           FROM Users WHERE Email = @Email;";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
-            cmd.Parameters.AddWithValue("@Password", password);
 
-            using SqlDataReader r = cmd.ExecuteReader();
-            if (!r.Read()) return null;
-
-            string role = r["Role"].ToString() ?? "";
-            User u = role switch
+            User user;
+            string storedPassword;
+            using (SqlDataReader r = cmd.ExecuteReader())
             {
-                "Admin" => new Admin(),
-                "Zameendar" => new Zameendar(),
-                "NodeManager" => new NodeManager(),
-                _ => new Customer()
-            };
+                if (!r.Read()) return null;
 
-            u.UserId = Convert.ToInt32(r["UserID"]);
-            u.FullName = r["FullName"].ToString() ?? "";
-            u.Email = r["Email"].ToString() ?? "";
-            u.Phone = r["Phone"].ToString() ?? "";
-            u.Role = role;
-            u.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town";
-            return u;
+                string role = r["Role"].ToString() ?? "";
+                user = role switch
+                {
+                    "Admin" => new Admin(),
+                    "Zameendar" => new Zameendar(),
+                    "NodeManager" => new NodeManager(),
+                    _ => new Customer()
+                };
+
+                user.UserId = Convert.ToInt32(r["UserID"]);
+                user.FullName = r["FullName"].ToString() ?? "";
+                user.Email = r["Email"].ToString() ?? "";
+                user.Phone = r["Phone"].ToString() ?? "";
+                user.Role = role;
+                user.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town";
+                storedPassword = r["Password"].ToString() ?? "";
+            }
+
+            PasswordVerificationResult verification =
+                _passwordHasher.VerifyHashedPassword(user, storedPassword, password);
+            bool legacyPasswordMatch = verification == PasswordVerificationResult.Failed
+                && string.Equals(storedPassword, password, StringComparison.Ordinal);
+            if (verification == PasswordVerificationResult.Failed && !legacyPasswordMatch)
+                return null;
+
+            if (legacyPasswordMatch || verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                string upgradedHash = _passwordHasher.HashPassword(user, password);
+                using SqlCommand update = new SqlCommand(
+                    "UPDATE Users SET Password = @Password WHERE UserID = @UserID;", conn);
+                update.Parameters.AddWithValue("@Password", upgradedHash);
+                update.Parameters.AddWithValue("@UserID", user.UserId);
+                update.ExecuteNonQuery();
+            }
+
+            return user;
         }
 
         public void UpdateProfile(int userId, string fullName, string phone, string cityArea)
@@ -104,25 +131,38 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public string? GetSecurityQuestion(string email)
+        public int CreatePasswordResetCode(string email, string codeHash, string codeSalt)
         {
             using SqlConnection conn = OpenConn();
-            string sql = "SELECT SecurityQuestion FROM Users WHERE Email = @Email;";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
+            using SqlCommand cmd = new SqlCommand("sp_CreatePasswordResetCode", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@Email", email.Trim());
-            return cmd.ExecuteScalar()?.ToString();
+            cmd.Parameters.AddWithValue("@CodeHash", codeHash);
+            cmd.Parameters.AddWithValue("@CodeSalt", codeSalt);
+
+            SqlParameter result = new SqlParameter("@Result", SqlDbType.Int);
+            result.Direction = ParameterDirection.Output;
+            cmd.Parameters.Add(result);
+
+            cmd.ExecuteNonQuery();
+            return Convert.ToInt32(result.Value);
         }
 
-        public bool ResetPassword(string email, string answer, string newPassword)
+        public int VerifyAndResetPassword(string email, string code, string passwordHash)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"UPDATE Users SET Password = @NewPassword
-                           WHERE Email = @Email AND LOWER(SecurityAnswer) = LOWER(@Answer);";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
+            using SqlCommand cmd = new SqlCommand("sp_VerifyPasswordReset", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@Email", email.Trim());
-            cmd.Parameters.AddWithValue("@Answer", answer.Trim());
-            cmd.Parameters.AddWithValue("@NewPassword", newPassword);
-            return cmd.ExecuteNonQuery() > 0;
+            cmd.Parameters.AddWithValue("@Code", code);
+            cmd.Parameters.AddWithValue("@NewPasswordHash", passwordHash);
+
+            SqlParameter result = new SqlParameter("@Result", SqlDbType.Int);
+            result.Direction = ParameterDirection.Output;
+            cmd.Parameters.Add(result);
+
+            cmd.ExecuteNonQuery();
+            return Convert.ToInt32(result.Value);
         }
 
         public DataTable SearchProduce(int nodeId, int categoryId)
@@ -213,20 +253,29 @@ namespace MandiDirect.Data
             return Convert.ToInt32(cmd.ExecuteScalar());
         }
 
+        public int GetPendingAdminProductRequestCount()
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM ProductRequests WHERE Status = 'Pending';", conn);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
         public DataTable GetProductRequests(int farmerId, bool isAdmin)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT pr.RequestID, pr.ProduceName, c.CategoryName, pr.ImageUrl,
+            string farmerFilter = isAdmin ? "" : "WHERE pr.FarmerID = @FarmerID";
+            string sql = $@"SELECT pr.RequestID, pr.ProduceName, c.CategoryName, pr.ImageUrl,
                                   pr.Description, pr.FarmPricePerKg, pr.RetailPricePerKg,
                                   pr.Status, pr.AdminNote, pr.CreatedAt, u.FullName AS FarmerName
                            FROM ProductRequests pr
                            JOIN Categories c ON pr.CategoryID = c.CategoryID
                            JOIN Users u ON pr.FarmerID = u.UserID
-                           WHERE (@IsAdmin = 1 OR pr.FarmerID = @FarmerID)
+                           {farmerFilter}
                            ORDER BY CASE WHEN pr.Status = 'Pending' THEN 0 ELSE 1 END, pr.CreatedAt DESC;";
             using SqlCommand cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@IsAdmin", isAdmin);
-            cmd.Parameters.AddWithValue("@FarmerID", farmerId);
+            if (!isAdmin)
+                cmd.Parameters.AddWithValue("@FarmerID", farmerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
             da.Fill(dt);
@@ -373,6 +422,55 @@ namespace MandiDirect.Data
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
+        }
+
+        public int GetUnreadAnnouncementCount(int userId, string role)
+        {
+            if (role == "Admin")
+                return 0;
+
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT COUNT(*)
+                           FROM Announcements a
+                           WHERE a.IsActive = 1
+                             AND (a.Audience = 'Everyone'
+                                  OR (@Role = 'Zameendar' AND a.Audience = 'Farmers')
+                                  OR (@Role = 'Customer' AND a.Audience = 'Customers'))
+                             AND NOT EXISTS (
+                                 SELECT 1
+                                 FROM AnnouncementReads ar
+                                 WHERE ar.UserID = @UserID
+                                   AND ar.AnnouncementID = a.AnnouncementID
+                             );";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            cmd.Parameters.AddWithValue("@Role", role);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
+        public void MarkAnnouncementsRead(int userId, string role)
+        {
+            if (role == "Admin")
+                return;
+
+            using SqlConnection conn = OpenConn();
+            string sql = @"INSERT INTO AnnouncementReads (UserID, AnnouncementID)
+                           SELECT @UserID, a.AnnouncementID
+                           FROM Announcements a
+                           WHERE a.IsActive = 1
+                             AND (a.Audience = 'Everyone'
+                                  OR (@Role = 'Zameendar' AND a.Audience = 'Farmers')
+                                  OR (@Role = 'Customer' AND a.Audience = 'Customers'))
+                             AND NOT EXISTS (
+                                 SELECT 1
+                                 FROM AnnouncementReads ar WITH (UPDLOCK, HOLDLOCK)
+                                 WHERE ar.UserID = @UserID
+                                   AND ar.AnnouncementID = a.AnnouncementID
+                             );";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@UserID", userId);
+            cmd.Parameters.AddWithValue("@Role", role);
+            cmd.ExecuteNonQuery();
         }
 
         public void CreateAnnouncement(int adminId, string title, string messageText, string audience)

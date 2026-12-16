@@ -4,16 +4,20 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MandiDirect.Data;
 using MandiDirect.Models;
+using MandiDirect.Services;
+using System.Text.RegularExpressions;
 
 namespace MandiDirect.Controllers
 {
     public class AccountController : Controller
     {
         private readonly DbHelper _db;
+        private readonly PasswordResetService _passwordResetService;
 
-        public AccountController(DbHelper db)
+        public AccountController(DbHelper db, PasswordResetService passwordResetService)
         {
             _db = db;
+            _passwordResetService = passwordResetService;
         }
 
         [HttpGet]
@@ -134,35 +138,79 @@ namespace MandiDirect.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult FindAccount(string email)
+        public IActionResult SendCode(string email)
         {
-            string? question = _db.GetSecurityQuestion(email);
-            if (question == null)
+            if (!_passwordResetService.IsValidEmail(email))
             {
-                ViewBag.Error = "No account found with this email.";
+                ViewBag.Error = "Please enter a valid email address.";
                 return View("ForgotPassword");
             }
 
-            ViewBag.Email = email;
-            ViewBag.SecurityQuestion = question;
-            return View("ForgotPassword");
+            PasswordResetSendResult result = _passwordResetService.SendCode(email);
+            if (result == PasswordResetSendResult.EmailFailed)
+            {
+                ViewBag.Error = "The code could not be sent. Please try again later.";
+                return View("ForgotPassword");
+            }
+
+            HttpContext.Session.SetString("PasswordResetEmail", email.Trim());
+            TempData["ResetCodeMessage"] =
+                "If this email is registered, a code has been sent.";
+            return RedirectToAction("ResetPassword");
+        }
+
+        [HttpGet]
+        public IActionResult ResetPassword()
+        {
+            string? email = HttpContext.Session.GetString("PasswordResetEmail");
+            if (string.IsNullOrEmpty(email))
+                return RedirectToAction("ForgotPassword");
+
+            ViewBag.Message = TempData["ResetCodeMessage"];
+            return View("ResetPassword");
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult ResetPassword(string email, string answer, string newPassword)
+        public IActionResult ResetPassword(string code, string newPassword, string confirmPassword)
         {
-            bool ok = _db.ResetPassword(email, answer, newPassword);
-            if (!ok)
+            string? email = HttpContext.Session.GetString("PasswordResetEmail");
+            if (string.IsNullOrEmpty(email))
+                return RedirectToAction("ForgotPassword");
+
+            if (string.IsNullOrWhiteSpace(code) || !Regex.IsMatch(code, @"^\d{6}$"))
             {
-                ViewBag.Error = "Security answer did not match.";
-                ViewBag.Email = email;
-                ViewBag.SecurityQuestion = _db.GetSecurityQuestion(email);
-                return View("ForgotPassword");
+                ViewBag.Error = "The code must be exactly 6 digits.";
+                return View("ResetPassword");
             }
 
-            TempData["Success"] = "Password updated! You can now sign in.";
-            return RedirectToAction("Login");
+            if (!_passwordResetService.IsValidPassword(newPassword))
+            {
+                ViewBag.Error = "Password must be at least 6 characters.";
+                return View("ResetPassword");
+            }
+
+            if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+            {
+                ViewBag.Error = "Passwords do not match.";
+                return View("ResetPassword");
+            }
+
+            int result = _passwordResetService.VerifyAndReset(email, code, newPassword);
+            if (result == 1)
+            {
+                HttpContext.Session.Remove("PasswordResetEmail");
+                return View("ResetPasswordSuccess");
+            }
+
+            ViewBag.Error = result switch
+            {
+                2 => "The code is incorrect.",
+                3 => "The code is invalid or has expired.",
+                4 => "Too many wrong attempts. Request a new code.",
+                _ => "The password could not be reset."
+            };
+            return View("ResetPassword");
         }
 
         [HttpPost]
