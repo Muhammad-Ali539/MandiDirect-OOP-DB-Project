@@ -1,5 +1,0 @@
-To: ali@mandi.com
-Subject: MandiDirect Password Reset Code
-
-Your MandiDirect password reset code is: 212768
-This code expires in 10 minutes. If you did not ask for it, ignore this email.
