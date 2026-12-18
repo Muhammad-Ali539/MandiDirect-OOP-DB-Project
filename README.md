@@ -22,7 +22,7 @@
 **MandiDirect** is a blind farm-to-node agricultural supply chain web application that connects farmers (**Zameendars**) directly with urban pickup hubs (**City Nodes**) while keeping farmer identities hidden from retail customers.
 
 ### Key Features
-* **Role-Based Authentication:** Login, self-registration (`Customer` & `Zameendar`) with one normalized email per account and pickup-hub selection, plus security-question password recovery.
+* **Role-Based Authentication:** Login, self-registration (`Customer` & `Zameendar`) with one normalized email per account and pickup-hub selection, plus email OTP password recovery.
 * **Blind Supply Chain:** Farmers submit harvest batches to city pickup hubs (`NodeManager` verifies and approves batches into live inventory) without exposing supplier identity to buyers.
 * **Farmer Produce Requests:** Farmers submit produce details, image URLs, and suggested prices for Admin approval. Each farmer can have up to five pending requests.
 * **Customer Storefront & Digital Receipts:** Customers browse node-specific produce with live stock and receive a unique 6-character pickup receipt code. Card and wallet payments are simulated for this project; no real money is processed.
@@ -36,9 +36,11 @@
 
 ## Database & OOP Architecture
 
-* **3NF Relational Schema (16 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, `SupportMessages`, `ProductRequests`, `Announcements`, and `AnnouncementReads` (per-user announcement read state).
+* **3NF Relational Schema (17 Tables):** `Users`, `Categories`, `Produce`, `ProducePrices`, `CityNodes`, `SupplyBatches`, `NodeInventory`, `Orders`, `OrderItems` (Junction Table), `Payments`, `Deliveries`, `InventoryAlerts`, `SupportMessages`, `ProductRequests`, `Announcements`, `AnnouncementReads` (per-user announcement read state), and `PasswordResetCodes` (hashed email OTPs).
 * **Triggers:** `trg_DeductStock` (auto-deducts node stock on order) and `trg_LowStockAlert` (logs alerts when stock drops below 15 Kg).
-* **Stored Procedures:** `sp_RegisterUser`, `sp_PlaceOrder` (transactional order + payment + receipt generation), `sp_ApproveBatch`, and `sp_VerifyReceipt`.
+* **Stored Procedures:** `sp_RegisterUser`, `sp_PlaceOrder` (transactional order + payment + receipt generation), `sp_ApproveBatch`, `sp_VerifyReceipt`, `sp_CreatePasswordResetCode`, and `sp_VerifyPasswordReset`.
+* **Email OOP Classes:** `IEmailSender` is implemented by `SmtpEmailSender` for Gmail SMTP and `FakeEmailSender` for offline demos.
+* **Password Reset Rules:** Codes expire in 10 minutes, stop working after 5 incorrect attempts, and no more than 3 codes can be requested in one hour for an account.
 * **OOP Concepts:** Inheritance (`User` base class extended by `Admin`, `Zameendar`, `NodeManager`, `Customer`), Polymorphism (`GetHomePage()`, `IPayment` interface, overloaded `SearchProduce`), and Encapsulation (`StockItem`).
 
 ---
@@ -47,12 +49,25 @@
 
 1. For a new setup, open **SQL Server Management Studio (SSMS)** and execute `Database/Mandi direct db.sql` to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
 2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements and per-user announcement read tracking, the password-hash column size, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
-3. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
-4. New passwords are stored as ASP.NET password hashes. Existing plaintext passwords are upgraded to hashes when those users next sign in; seeded accounts continue to work for that first sign-in.
-5. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.
-6. Open the project folder in **VS Code** and run:
+3. Execute `Database/PasswordResetFeature.sql` to add the `PasswordResetCodes` table and the two OTP procedures. It preserves existing data and can be rerun.
+4. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
+5. `appsettings.json` is set to `"EmailMode": "Fake"` by default. In Fake mode, the app creates a `FakeInbox` folder in the project directory and writes each demo email there. To send real email, change the mode to `"Real"` and set `SenderAddress` and `AppPassword` to a Gmail address and its Google app password.
+6. The HTTP launch profile uses port `5196`; after starting the app, open `http://localhost:5196`.
+7. New passwords are stored as ASP.NET password hashes. Existing plaintext passwords are upgraded to hashes when those users next sign in; seeded accounts continue to work for that first sign-in.
+8. The seed script creates these demo accounts. Each starts with password `1234`; login upgrades that password to a hash.
+
+| Role | Email | Initial password |
+| :--- | :--- | :--- |
+| Admin | `admin@mandi.com` | `1234` |
+| Zameendar | `farmer@mandi.com` | `1234` |
+| Node Manager | `manager@mandi.com` | `1234` |
+| Customer | `ali@mandi.com` | `1234` |
+
+9. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.
+10. Open the project folder in **VS Code** and run:
    ```bash
    dotnet restore
    dotnet run
+   ```
 ##End
 ##
