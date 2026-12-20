@@ -4,6 +4,14 @@
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
     DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
     DataTable produceItems = ViewBag.ProduceItems as DataTable ?? new DataTable();
+    string search = ViewBag.Search as string ?? "";
+    int currentPage = ViewBag.PageNumber ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
+    int eligibleHubCount = 0;
+    foreach (DataRow node in cityNodes.Rows)
+    {
+        if (Convert.ToBoolean(node["CanReceiveBatches"])) eligibleHubCount++;
+    }
 }
 
 <div class="page-header">
@@ -19,10 +27,14 @@
             <div class="form-group">
                 <label for="nodeId">Destination City Hub</label>
                 <select id="nodeId" name="nodeId" class="input-control">
+                    <option value="0">All hubs</option>
                     @foreach (DataRow node in cityNodes.Rows)
                     {
-                        <option value="@node["NodeID"]">
-                            @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])
+                        bool canReceiveBatches = Convert.ToBoolean(node["CanReceiveBatches"]);
+                        bool active = Convert.ToBoolean(node["IsActive"]);
+                        string unavailableLabel = active ? "No manager yet" : "Inactive";
+                        <option value="@node["NodeID"]" disabled="@(!canReceiveBatches)">
+                            @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])@(!canReceiveBatches ? $" - {unavailableLabel}" : "")
                         </option>
                     }
                 </select>
@@ -39,8 +51,9 @@
             </div>
 
             <div class="form-group">
-                <label for="suppliedKg">Quantity (Kg)</label>
+                <label for="suppliedKg">Weight per hub (kg)</label>
                 <input id="suppliedKg" type="number" step="0.5" min="1" name="suppliedKg" value="50" class="input-control" required />
+                <small id="batchWeightTotal" class="field-hint"></small>
             </div>
 
             <div class="form-row-2">
@@ -60,6 +73,10 @@
 
     <div class="panel-card">
         <h2 class="panel-title">Submitted Batches</h2>
+        <form method="get" action="/Mandi/SupplyBatches" class="search-form">
+            <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search batch number, produce or hub" />
+            <button type="submit" class="btn-green">Search</button>
+        </form>
         <div class="table-scroll">
         <table class="data-table">
             <thead>
@@ -90,7 +107,7 @@
                             : "status-rejected";
                         <tr>
                             <td>#@b["BatchID"]</td>
-                            <td>@b["AreaName"]</td>
+                            <td>@b["CityName"] - @b["AreaName"]</td>
                             <td>@b["ProduceName"]</td>
                             <td>@b["SuppliedKg"] Kg</td>
                             <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
@@ -116,11 +133,31 @@
             </tbody>
         </table>
         </div>
+        @if (totalPages > 1)
+        {
+            <div class="pagination-controls">
+                @if (currentPage > 1) { <a class="btn-green" href="/Mandi/SupplyBatches?search=@search&amp;page=@(currentPage - 1)">Previous</a> }
+                <span>Page @currentPage of @totalPages</span>
+                @if (currentPage < totalPages) { <a class="btn-green" href="/Mandi/SupplyBatches?search=@search&amp;page=@(currentPage + 1)">Next</a> }
+            </div>
+        }
     </div>
 </div>
 
 <script>
     (function () {
+        const nodeSelect = document.getElementById("nodeId");
+        const suppliedKg = document.getElementById("suppliedKg");
+        const totalLabel = document.getElementById("batchWeightTotal");
+        const activeHubCount = @eligibleHubCount;
+
+        function updateBatchWeightTotal() {
+            const weight = Number(suppliedKg.value);
+            const hubCount = nodeSelect.value === "0" ? activeHubCount : 1;
+            const total = Number.isFinite(weight) ? weight * hubCount : 0;
+            totalLabel.textContent = `${weight || 0} kg x ${hubCount} ${hubCount === 1 ? "hub" : "hubs"} = ${total} kg total`;
+        }
+
         const harvestDate = document.getElementById("harvestDate");
         const expiryDate = document.getElementById("expiryDate");
 
@@ -143,6 +180,9 @@
         }
 
         harvestDate.addEventListener("change", updateExpiryMinimum);
+        nodeSelect.addEventListener("change", updateBatchWeightTotal);
+        suppliedKg.addEventListener("input", updateBatchWeightTotal);
         updateExpiryMinimum();
+        updateBatchWeightTotal();
     })();
 </script>

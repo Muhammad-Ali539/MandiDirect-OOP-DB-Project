@@ -38,6 +38,24 @@ namespace MandiDirect.Controllers
             return null;
         }
 
+        private static int GetTotalRows(DataTable rows)
+        {
+            return rows.Rows.Count == 0 ? 0 : Convert.ToInt32(rows.Rows[0]["TotalRows"]);
+        }
+
+        private static int GetTotalPages(DataTable rows)
+        {
+            return Math.Max(1, (int)Math.Ceiling(GetTotalRows(rows) / 20.0));
+        }
+
+        private static string NormalizeOrderStatus(string? status)
+        {
+            return status == "ReadyForPickup" || status == "Completed"
+                || status == "Cancelled" || status == "All"
+                ? status
+                : "Active";
+        }
+
         private void LoadLayoutData(string activePage)
         {
             ViewBag.ActivePage = activePage;
@@ -72,8 +90,10 @@ namespace MandiDirect.Controllers
             ViewBag.NodeSales = _db.GetNodeSalesKpi();
             ViewBag.CustomerOrders = _db.GetCustomerOrders(userId);
             ViewBag.Batches = role == "Zameendar"
-                ? _db.GetSupplyBatches(userId)
-                : _db.GetSupplyBatches();
+                ? _db.SearchFarmerBatches(userId, null, 1)
+                : role == "NodeManager"
+                    ? _db.SearchManagerBatches(userId, null, 1)
+                    : new DataTable();
             if (role == "Customer")
                 ViewBag.LatestOrder = _db.GetLatestCustomerOrder(userId);
             if (role == "Admin")
@@ -209,14 +229,21 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult MyOrders()
+        public IActionResult MyOrders(string? search = null, string? status = null, int page = 1)
         {
             var accessError = RequireLoginAndRole("Customer");
             if (accessError != null) return accessError;
             LoadLayoutData("MyOrders");
 
             int customerId = HttpContext.Session.GetInt32("UserId") ?? 0;
-            ViewBag.Orders = _db.GetCustomerOrders(customerId);
+            int currentPage = Math.Max(1, page);
+            string currentStatus = NormalizeOrderStatus(status);
+            DataTable orders = _db.SearchCustomerOrders(customerId, currentStatus, search, currentPage);
+            ViewBag.Orders = orders;
+            ViewBag.Search = search ?? "";
+            ViewBag.Status = currentStatus;
+            ViewBag.PageNumber = currentPage;
+            ViewBag.TotalPages = GetTotalPages(orders);
             return View();
         }
 
@@ -241,16 +268,21 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult SupplyBatches()
+        public IActionResult SupplyBatches(string? search = null, int page = 1)
         {
             var accessError = RequireLoginAndRole("Zameendar");
             if (accessError != null) return accessError;
             LoadLayoutData("SupplyBatches");
 
             int zameendarId = HttpContext.Session.GetInt32("UserId") ?? 0;
-            ViewBag.Batches = _db.GetSupplyBatches(zameendarId);
-            ViewBag.CityNodes = _db.GetCityNodes();
+            int currentPage = Math.Max(1, page);
+            DataTable batches = _db.SearchFarmerBatches(zameendarId, search, currentPage);
+            ViewBag.Batches = batches;
+            ViewBag.CityNodes = _db.GetFarmerBatchHubs();
             ViewBag.ProduceItems = _db.GetProduceItems();
+            ViewBag.Search = search ?? "";
+            ViewBag.PageNumber = currentPage;
+            ViewBag.TotalPages = GetTotalPages(batches);
             return View();
         }
 
@@ -367,7 +399,7 @@ namespace MandiDirect.Controllers
         {
             var accessError = RequireLoginAndRole("Zameendar");
             if (accessError != null) return accessError;
-            if (nodeId <= 0 || produceId <= 0 || suppliedKg <= 0 ||
+            if (nodeId < 0 || produceId <= 0 || suppliedKg <= 0 ||
                 harvestDate > DateTime.Today || expiryDate <= harvestDate)
             {
                 TempData["Error"] = "Please enter valid batch details.";
@@ -377,8 +409,17 @@ namespace MandiDirect.Controllers
 
             try
             {
-                _db.AddSupplyBatch(zameendarId, nodeId, produceId, suppliedKg, harvestDate, expiryDate);
-                TempData["Success"] = "Harvest batch submitted to hub.";
+                if (nodeId == 0)
+                {
+                    int batchesCreated = _db.AddSupplyBatchForAllHubs(
+                        zameendarId, produceId, suppliedKg, harvestDate, expiryDate);
+                    TempData["Success"] = $"Harvest batch submitted to {batchesCreated} active hubs.";
+                }
+                else
+                {
+                    _db.AddSupplyBatch(zameendarId, nodeId, produceId, suppliedKg, harvestDate, expiryDate);
+                    TempData["Success"] = "Harvest batch submitted to hub.";
+                }
             }
             catch (Exception ex)
             {
@@ -413,14 +454,33 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult NodeOperations()
+        public IActionResult NodeOperations(
+            string? search = null,
+            string? status = null,
+            int page = 1,
+            string? batchSearch = null,
+            int batchPage = 1)
         {
             var accessError = RequireLoginAndRole("NodeManager");
             if (accessError != null) return accessError;
             LoadLayoutData("NodeOperations");
 
-            ViewBag.Batches = _db.GetSupplyBatches();
-            ViewBag.CityNodes = _db.GetCityNodes();
+            int managerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            int currentPage = Math.Max(1, page);
+            int currentBatchPage = Math.Max(1, batchPage);
+            string currentStatus = NormalizeOrderStatus(status);
+            DataTable orders = _db.SearchManagerOrders(managerId, currentStatus, search, currentPage);
+            DataTable batches = _db.SearchManagerBatches(managerId, batchSearch, currentBatchPage);
+            ViewBag.Orders = orders;
+            ViewBag.Batches = batches;
+            ViewBag.CityNodes = _db.GetManagerHub(managerId);
+            ViewBag.Search = search ?? "";
+            ViewBag.Status = currentStatus;
+            ViewBag.PageNumber = currentPage;
+            ViewBag.TotalPages = GetTotalPages(orders);
+            ViewBag.BatchSearch = batchSearch ?? "";
+            ViewBag.BatchPageNumber = currentBatchPage;
+            ViewBag.BatchTotalPages = GetTotalPages(batches);
             return View();
         }
 
@@ -437,7 +497,8 @@ namespace MandiDirect.Controllers
             }
             try
             {
-                _db.VerifyReceipt(receiptCode, nodeId);
+                int managerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.VerifyReceipt(receiptCode, nodeId, managerId);
                 TempData["Success"] = $"Receipt {receiptCode.ToUpper()} verified! Order marked Collected.";
             }
             catch (Exception ex)
@@ -460,7 +521,8 @@ namespace MandiDirect.Controllers
             }
             try
             {
-                _db.ApproveBatch(batchId);
+                int managerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.ApproveBatch(batchId, managerId);
                 TempData["Success"] = $"Batch #{batchId} approved and added to stock.";
             }
             catch (Exception ex)
@@ -471,7 +533,7 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult AdminReports()
+        public IActionResult AdminReports(string? search = null, string? status = null, int page = 1)
         {
             var accessError = RequireLoginAndRole("Admin");
             if (accessError != null) return accessError;
@@ -479,7 +541,14 @@ namespace MandiDirect.Controllers
 
             ViewBag.ProfitKpi = _db.GetProfitKpi();
             ViewBag.NodeSales = _db.GetNodeSalesKpi();
-            ViewBag.CurrentOrders = _db.GetAllOrders();
+            int currentPage = Math.Max(1, page);
+            string currentStatus = NormalizeOrderStatus(status);
+            DataTable orders = _db.GetAdminOrders(currentStatus, search, currentPage);
+            ViewBag.CurrentOrders = orders;
+            ViewBag.Search = search ?? "";
+            ViewBag.Status = currentStatus;
+            ViewBag.PageNumber = currentPage;
+            ViewBag.TotalPages = GetTotalPages(orders);
             return View();
         }
 

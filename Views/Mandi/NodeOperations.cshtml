@@ -2,12 +2,20 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+    DataTable orders = ViewBag.Orders as DataTable ?? new DataTable();
     DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
+    string search = ViewBag.Search as string ?? "";
+    string statusFilter = ViewBag.Status as string ?? "Active";
+    int orderPage = ViewBag.PageNumber ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
+    string batchSearch = ViewBag.BatchSearch as string ?? "";
+    int batchPage = ViewBag.BatchPageNumber ?? 1;
+    int batchTotalPages = ViewBag.BatchTotalPages ?? 1;
 }
 
 <div class="page-header">
     <h1 class="page-title">Hub Pickup &amp; Batch Operations</h1>
-    <p class="page-subtitle">Verify customer pickup receipts and approve incoming farmer harvest batches</p>
+    <p class="page-subtitle">Verify pickups and approve batches sent to your hub</p>
 </div>
 
 <div class="two-col-grid">
@@ -15,81 +23,152 @@
         <h2 class="panel-title">Verify Customer Pickup Code</h2>
         <form method="post" action="/Mandi/VerifyReceipt">
             @Html.AntiForgeryToken()
-            <div class="form-group">
-                <label for="nodeId">City Hub</label>
-                <select id="nodeId" name="nodeId" class="input-control">
-                    @foreach (DataRow node in cityNodes.Rows)
-                    {
-                        <option value="@node["NodeID"]">
-                            @node["CityName"] - @node["AreaName"] (@node["OpenTime"]-@node["CloseTime"], @node["DaysOpen"])
-                        </option>
-                    }
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="receiptCode">6-Character Receipt Code</label>
-                <input id="receiptCode" type="text" name="receiptCode" maxlength="10" class="input-control" placeholder="e.g. A1B2C3" required />
-            </div>
-
-            <button type="submit" class="btn-primary">Verify &amp; Hand Over Order</button>
+            @if (cityNodes.Rows.Count == 0)
+            {
+                <p class="empty-state">No active hub is assigned to your account. Ask an Admin to assign one.</p>
+            }
+            else
+            {
+                DataRow hub = cityNodes.Rows[0];
+                <p>@hub["CityName"] - @hub["AreaName"] (@hub["OpenTime"]-@hub["CloseTime"], @hub["DaysOpen"])</p>
+                <input type="hidden" name="nodeId" value="@hub["NodeID"]" />
+                <div class="form-group">
+                    <label for="receiptCode">6-Character Receipt Code</label>
+                    <input id="receiptCode" type="text" name="receiptCode" maxlength="10" class="input-control" placeholder="e.g. A1B2C3" required />
+                </div>
+                <button type="submit" class="btn-primary">Verify &amp; Hand Over Order</button>
+            }
         </form>
     </div>
 
     <div class="panel-card">
         <h2 class="panel-title">Approve Incoming Farmer Batch</h2>
-        <form method="post" action="/Mandi/ApproveBatch">
-            @Html.AntiForgeryToken()
-            <div class="form-group">
-                <label for="batchId">Pending Batch ID</label>
-                <input id="batchId" type="number" min="1" name="batchId" value="1" class="input-control" required />
-            </div>
-
-            <button type="submit" class="btn-primary">Approve &amp; Add to Hub Stock</button>
-        </form>
+        <p>Select a pending batch from the table below. Only batches sent to your hub can be approved.</p>
     </div>
 </div>
 
 <div class="panel-card">
-    <h2 class="panel-title">All Incoming Harvest Batches</h2>
+    <h2 class="panel-title">Incoming Harvest Batches for Your Hub</h2>
+    <form method="get" action="/Mandi/NodeOperations" class="search-form">
+        <input type="search" name="batchSearch" value="@batchSearch" maxlength="120" class="input-control" placeholder="Search batch number, produce or hub" />
+        <input type="hidden" name="search" value="@search" />
+        <input type="hidden" name="status" value="@statusFilter" />
+        <button type="submit" class="btn-green">Search Batches</button>
+    </form>
     <div class="table-scroll">
-    <table class="data-table">
-        <thead>
-            <tr>
-                <th>Batch #</th>
-                <th>Farmer</th>
-                <th>Hub</th>
-                <th>Produce</th>
-                <th>Weight</th>
-                <th>Expiry</th>
-                <th>Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            @if (batches.Rows.Count == 0)
-            {
-                <tr><td colspan="7" class="empty-state-cell">No batches found yet.</td></tr>
-            }
-            else
-            {
-                @foreach (DataRow b in batches.Rows)
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Batch #</th><th>Farmer</th><th>Hub</th><th>Produce</th>
+                    <th>Weight</th><th>Expiry</th><th>Status</th><th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (batches.Rows.Count == 0)
                 {
-                    string status = b["Status"].ToString() ?? "";
-                    string statusClass = status == "Pending" ? "status-pending"
-                        : status == "Received" || status == "Approved" || status == "Completed" ? "status-approved"
-                        : "status-rejected";
-                    <tr>
-                        <td>#@b["BatchID"]</td>
-                        <td>@b["FarmerName"]</td>
-                        <td>@b["AreaName"]</td>
-                        <td>@b["ProduceName"]</td>
-                        <td>@b["SuppliedKg"] Kg</td>
-                        <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
-                        <td><span class="status-badge @statusClass">@status</span></td>
-                    </tr>
+                    <tr><td colspan="8" class="empty-state-cell">No batches found for your hub.</td></tr>
                 }
-            }
-        </tbody>
-    </table>
+                else
+                {
+                    @foreach (DataRow batch in batches.Rows)
+                    {
+                        string batchStatus = batch["Status"].ToString() ?? "";
+                        string batchStatusClass = batchStatus == "Pending" ? "status-pending"
+                            : batchStatus == "Received" || batchStatus == "Approved" || batchStatus == "Completed" ? "status-approved"
+                            : "status-rejected";
+                        <tr>
+                            <td>#@batch["BatchID"]</td>
+                            <td>@batch["FarmerName"]</td>
+                            <td>@batch["AreaName"]</td>
+                            <td>@batch["ProduceName"]</td>
+                            <td>@batch["SuppliedKg"] Kg</td>
+                            <td>@Convert.ToDateTime(batch["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
+                            <td><span class="status-badge @batchStatusClass">@batchStatus</span></td>
+                            <td>
+                                @if (batchStatus == "Pending")
+                                {
+                                    <form method="post" action="/Mandi/ApproveBatch"
+                                          onsubmit="return confirm('Approve this batch and add its weight to your hub stock?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="batchId" value="@batch["BatchID"]" />
+                                        <button type="submit" class="btn-primary">Approve</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
     </div>
+    @if (batchTotalPages > 1)
+    {
+        <div class="pagination-controls">
+            @if (batchPage > 1) { <a class="btn-green" href="/Mandi/NodeOperations?search=@search&amp;status=@statusFilter&amp;page=@orderPage&amp;batchSearch=@batchSearch&amp;batchPage=@(batchPage - 1)">Previous</a> }
+            <span>Page @batchPage of @batchTotalPages</span>
+            @if (batchPage < batchTotalPages) { <a class="btn-green" href="/Mandi/NodeOperations?search=@search&amp;status=@statusFilter&amp;page=@orderPage&amp;batchSearch=@batchSearch&amp;batchPage=@(batchPage + 1)">Next</a> }
+        </div>
+    }
+</div>
+
+<div class="panel-card">
+    <h2 class="panel-title">Pickup Desk Orders</h2>
+    <form method="get" action="/Mandi/NodeOperations" class="search-form">
+        <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search order number, receipt, produce or hub" />
+        <select name="status" class="input-control">
+            <option value="Active" selected="@(statusFilter == "Active")">Active</option>
+            <option value="ReadyForPickup" selected="@(statusFilter == "ReadyForPickup")">Ready for pickup</option>
+            <option value="Completed" selected="@(statusFilter == "Completed")">Completed</option>
+            <option value="Cancelled" selected="@(statusFilter == "Cancelled")">Cancelled</option>
+            <option value="All" selected="@(statusFilter == "All")">All</option>
+        </select>
+        <input type="hidden" name="batchSearch" value="@batchSearch" />
+        <button type="submit" class="btn-green">Search Orders</button>
+    </form>
+    @if (orders.Rows.Count == 0)
+    {
+        <p class="empty-state">No orders match your search.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Order #</th><th>Date</th><th>Customer</th><th>Hub</th><th>Item</th><th>Total</th><th>Receipt</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow order in orders.Rows)
+                    {
+                        string orderStatus = order["PickupStatus"].ToString() ?? "";
+                        string orderLabel = orderStatus == "Collected" ? "Completed"
+                            : orderStatus == "ReadyForPickup" ? "Ready for Pickup" : orderStatus;
+                        string orderClass = orderStatus == "ReadyForPickup" ? "status-ready-for-pickup"
+                            : orderStatus == "Collected" ? "status-approved" : "status-cancelled";
+                        <tr>
+                            <td>#@order["OrderID"]</td>
+                            <td>@Convert.ToDateTime(order["OrderDate"]).ToString("dd/MM/yyyy h:mm tt")</td>
+                            <td>@order["CustomerName"]</td>
+                            <td>@order["AreaName"]</td>
+                            <td>@order["ProduceName"] (@order["QuantityKg"] Kg)</td>
+                            <td>Rs. @order["TotalAmount"]</td>
+                            <td>@order["ReceiptCode"]</td>
+                            <td><span class="status-badge @orderClass">@orderLabel</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (totalPages > 1)
+        {
+            <div class="pagination-controls">
+                @if (orderPage > 1) { <a class="btn-green" href="/Mandi/NodeOperations?search=@search&amp;status=@statusFilter&amp;page=@(orderPage - 1)&amp;batchSearch=@batchSearch&amp;batchPage=@batchPage">Previous</a> }
+                <span>Page @orderPage of @totalPages</span>
+                @if (orderPage < totalPages) { <a class="btn-green" href="/Mandi/NodeOperations?search=@search&amp;status=@statusFilter&amp;page=@(orderPage + 1)&amp;batchSearch=@batchSearch&amp;batchPage=@batchPage">Next</a> }
+            </div>
+        }
+    }
 </div>

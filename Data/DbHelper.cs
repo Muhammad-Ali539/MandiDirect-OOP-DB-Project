@@ -26,6 +26,27 @@ namespace MandiDirect.Data
             return conn;
         }
 
+        private DataTable ExecuteStoredProcedureTable(string procedureName, params SqlParameter[] parameters)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(procedureName, conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.AddRange(parameters);
+
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        private static SqlParameter SearchTermParameter(string? searchTerm)
+        {
+            return new SqlParameter("@SearchTerm", SqlDbType.NVarChar, 120)
+            {
+                Value = string.IsNullOrWhiteSpace(searchTerm) ? DBNull.Value : searchTerm.Trim()
+            };
+        }
+
         public void RegisterUser(string fullName, string email, string password, string phone, string role,
             string question, string answer, string cityArea)
         {
@@ -473,6 +494,35 @@ namespace MandiDirect.Data
             return dt;
         }
 
+        public DataTable SearchCustomerOrders(int customerId, string status, string? searchTerm, int pageNumber)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchCustomerOrders",
+                new SqlParameter("@CustomerID", SqlDbType.Int) { Value = customerId },
+                new SqlParameter("@Status", SqlDbType.NVarChar, 30) { Value = status },
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
+        }
+
+        public DataTable SearchManagerOrders(int managerId, string status, string? searchTerm, int pageNumber)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchManagerOrders",
+                new SqlParameter("@ManagerID", SqlDbType.Int) { Value = managerId },
+                new SqlParameter("@Status", SqlDbType.NVarChar, 30) { Value = status },
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
+        }
+
+        public DataTable SearchAdminOrders(string status, string? searchTerm, int pageNumber)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchAdminOrders",
+                new SqlParameter("@Status", SqlDbType.NVarChar, 30) { Value = status },
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
+        }
+
         public DataRow? GetLatestCustomerOrder(int customerId)
         {
             using SqlConnection conn = OpenConn();
@@ -580,24 +630,9 @@ namespace MandiDirect.Data
             }
         }
 
-        public DataTable GetAllOrders()
+        public DataTable GetAdminOrders(string status, string? searchTerm, int pageNumber)
         {
-            using SqlConnection conn = OpenConn();
-            string sql = @"SELECT o.OrderID, o.OrderDate, o.TotalAmount,
-                                  u.FullName AS CustomerName, cn.AreaName,
-                                  p.ProduceName, oi.QuantityKg,
-                                  d.ReceiptCode, d.PickupStatus
-                           FROM Orders o
-                           JOIN Users u ON o.CustomerID = u.UserID
-                           JOIN CityNodes cn ON o.NodeID = cn.NodeID
-                           JOIN OrderItems oi ON o.OrderID = oi.OrderID
-                           JOIN Produce p ON oi.ProduceID = p.ProduceID
-                           JOIN Deliveries d ON o.OrderID = d.OrderID
-                           ORDER BY o.OrderDate DESC;";
-            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            return SearchAdminOrders(status, searchTerm, pageNumber);
         }
 
         public void AddSupplyBatch(int zameendarId, int nodeId, int produceId, decimal suppliedKg, DateTime harvestDate, DateTime expiryDate)
@@ -616,40 +651,53 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public DataTable GetSupplyBatches()
+        public DataTable SearchFarmerBatches(int farmerId, string? searchTerm, int pageNumber)
         {
-            using SqlConnection conn = OpenConn();
-            string sql = @"SELECT sb.BatchID, u.FullName AS FarmerName, cn.AreaName,
-                                  p.ProduceName, sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status
-                           FROM SupplyBatches sb
-                           JOIN Users u ON sb.ZameendarID = u.UserID
-                           JOIN CityNodes cn ON sb.NodeID = cn.NodeID
-                           JOIN Produce p ON sb.ProduceID = p.ProduceID
-                           WHERE sb.IsActive = 1
-                           ORDER BY sb.BatchID DESC;";
-            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            return ExecuteStoredProcedureTable("dbo.sp_SearchFarmerBatches",
+                new SqlParameter("@FarmerID", SqlDbType.Int) { Value = farmerId },
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
         }
 
-        public DataTable GetSupplyBatches(int zameendarId)
+        public DataTable SearchManagerBatches(int managerId, string? searchTerm, int pageNumber)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchManagerBatches",
+                new SqlParameter("@ManagerID", SqlDbType.Int) { Value = managerId },
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
+        }
+
+        public DataTable GetFarmerBatchHubs()
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_GetFarmerBatchHubs");
+        }
+
+        public DataTable GetManagerHub(int managerId)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_GetManagerHub",
+                new SqlParameter("@ManagerID", SqlDbType.Int) { Value = managerId });
+        }
+
+        public int AddSupplyBatchForAllHubs(int zameendarId, int produceId, decimal suppliedKg,
+            DateTime harvestDate, DateTime expiryDate)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT sb.BatchID, u.FullName AS FarmerName, cn.AreaName,
-                                  p.ProduceName, sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status
-                           FROM SupplyBatches sb
-                           JOIN Users u ON sb.ZameendarID = u.UserID
-                           JOIN CityNodes cn ON sb.NodeID = cn.NodeID
-                           JOIN Produce p ON sb.ProduceID = p.ProduceID
-                           WHERE sb.ZameendarID = @ZameendarID AND sb.IsActive = 1
-                           ORDER BY sb.BatchID DESC;";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@ZameendarID", zameendarId);
-            using SqlDataAdapter da = new SqlDataAdapter(cmd);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            using SqlCommand cmd = new SqlCommand("dbo.sp_AddSupplyBatchForAllHubs", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ZameendarID", SqlDbType.Int).Value = zameendarId;
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            SqlParameter weight = cmd.Parameters.Add("@SuppliedKg", SqlDbType.Decimal);
+            weight.Precision = 10;
+            weight.Scale = 2;
+            weight.Value = suppliedKg;
+            cmd.Parameters.Add("@HarvestDate", SqlDbType.Date).Value = harvestDate.Date;
+            cmd.Parameters.Add("@ExpiryDate", SqlDbType.Date).Value = expiryDate.Date;
+            SqlParameter batchesCreated = cmd.Parameters.Add("@BatchesCreated", SqlDbType.Int);
+            batchesCreated.Direction = ParameterDirection.Output;
+            cmd.ExecuteNonQuery();
+            return Convert.ToInt32(batchesCreated.Value);
         }
 
         public void DeleteSupplyBatch(int batchId, int zameendarId)
@@ -662,22 +710,24 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public void ApproveBatch(int batchId)
+        public void ApproveBatch(int batchId, int managerId)
         {
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_ApproveBatch", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@BatchID", batchId);
+            cmd.Parameters.AddWithValue("@ManagerID", managerId);
             cmd.ExecuteNonQuery();
         }
 
-        public void VerifyReceipt(string receiptCode, int nodeId)
+        public void VerifyReceipt(string receiptCode, int nodeId, int managerId)
         {
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("sp_VerifyReceipt", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@ReceiptCode", receiptCode.Trim().ToUpper());
             cmd.Parameters.AddWithValue("@NodeID", nodeId);
+            cmd.Parameters.AddWithValue("@ManagerID", managerId);
             cmd.ExecuteNonQuery();
         }
 
@@ -847,20 +897,12 @@ namespace MandiDirect.Data
             return dt;
         }
 
-        public DataTable GetManagedHubs()
+        public DataTable GetManagedHubs(string? searchTerm = null, int pageNumber = 1)
         {
-            using SqlConnection conn = OpenConn();
-            string sql = @"SELECT cn.NodeID, cn.CityName, cn.AreaName,
-                                  CONVERT(VARCHAR(5), cn.OpenTime, 108) AS OpenTime,
-                                  CONVERT(VARCHAR(5), cn.CloseTime, 108) AS CloseTime,
-                                  cn.DaysOpen, u.FullName AS ManagerName, cn.IsActive
-                           FROM dbo.CityNodes cn
-                           JOIN dbo.Users u ON cn.ManagerID = u.UserID
-                           ORDER BY cn.CityName, cn.AreaName;";
-            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            return ExecuteStoredProcedureTable("dbo.sp_SearchManagedHubs",
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
         }
 
         public DataRow? GetManagedHub(int nodeId)
@@ -944,21 +986,21 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public DataTable GetManagedProduce()
+        public void RestoreHub(int nodeId)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT p.ProduceID, p.ProduceName, p.CategoryID, c.CategoryName,
-                                  p.Description, p.ImageUrl, p.IsActive,
-                                  pp.FarmPricePerKg, pp.RetailPricePerKg
-                           FROM dbo.Produce p
-                           JOIN dbo.Categories c ON p.CategoryID = c.CategoryID
-                           LEFT JOIN dbo.ProducePrices pp
-                             ON pp.ProduceID = p.ProduceID AND pp.IsCurrent = 1
-                           ORDER BY c.CategoryName, p.ProduceName;";
-            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            using SqlCommand cmd = new SqlCommand("dbo.sp_RestoreHub", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetManagedProduce(string? searchTerm = null, int pageNumber = 1)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchManagedProduce",
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
         }
 
         public DataRow? GetManagedProduceItem(int produceId)
@@ -1026,15 +1068,21 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public DataTable GetManagedUsers()
+        public void RestoreProduce(int produceId)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT UserID, FullName, Email, Role, Phone, CityArea, IsActive
-                           FROM dbo.Users ORDER BY Role, FullName;";
-            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
-            DataTable dt = new DataTable();
-            da.Fill(dt);
-            return dt;
+            using SqlCommand cmd = new SqlCommand("dbo.sp_RestoreProduce", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetManagedUsers(string? searchTerm = null, int pageNumber = 1)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_SearchManagedUsers",
+                SearchTermParameter(searchTerm),
+                new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
         }
 
         public DataRow? GetManagedUser(int userId)
@@ -1134,6 +1182,16 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteAnnouncement", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public void SetAnnouncementActive(int announcementId, bool isActive)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_SetAnnouncementActive", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
+            cmd.Parameters.Add("@IsActive", SqlDbType.Bit).Value = isActive;
             cmd.ExecuteNonQuery();
         }
     }

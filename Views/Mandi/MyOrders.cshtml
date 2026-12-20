@@ -2,6 +2,10 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable orders = ViewBag.Orders as DataTable ?? new DataTable();
+    string search = ViewBag.Search as string ?? "";
+    string statusFilter = ViewBag.Status as string ?? "Active";
+    int currentPage = ViewBag.PageNumber ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
 }
 
 <div class="page-header">
@@ -10,9 +14,23 @@
 </div>
 
 <div class="panel-card">
+    <form method="get" action="/Mandi/MyOrders" class="search-form">
+        <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search order number, receipt, produce or hub" />
+        <select name="status" class="input-control">
+            <option value="Active" selected="@(statusFilter == "Active")">Active</option>
+            <option value="ReadyForPickup" selected="@(statusFilter == "ReadyForPickup")">Ready for pickup</option>
+            <option value="Completed" selected="@(statusFilter == "Completed")">Completed</option>
+            <option value="Cancelled" selected="@(statusFilter == "Cancelled")">Cancelled</option>
+            <option value="All" selected="@(statusFilter == "All")">All</option>
+        </select>
+        <button type="submit" class="btn-green">Search Orders</button>
+    </form>
     @if (orders.Rows.Count == 0)
     {
-        <p class="empty-state">You have not placed any orders yet. Visit <a href="/Mandi/Shop" style="color:#15803d; font-weight:600;">Browse &amp; Order Produce</a> to place your first order.</p>
+        <p class="empty-state">
+            No orders match your search.
+            <a href="/Mandi/Shop" style="color:#15803d; font-weight:600;">Browse &amp; Order Produce</a>
+        </p>
     }
     else
     {
@@ -43,7 +61,7 @@
                     <tr>
                         <td>#@r["OrderID"]</td>
                         <td>@r["OrderDate"]</td>
-                        <td>@r["AreaName"]</td>
+                        <td>@r["CityName"] - @r["AreaName"]</td>
                         <td>@r["ProduceName"] (@r["QuantityKg"] Kg)</td>
                         <td>Rs. @r["TotalAmount"]</td>
                         <td>
@@ -77,5 +95,13 @@
             </tbody>
         </table>
         </div>
+        @if (totalPages > 1)
+        {
+            <div class="pagination-controls">
+                @if (currentPage > 1) { <a class="btn-green" href="/Mandi/MyOrders?search=@search&amp;status=@statusFilter&amp;page=@(currentPage - 1)">Previous</a> }
+                <span>Page @currentPage of @totalPages</span>
+                @if (currentPage < totalPages) { <a class="btn-green" href="/Mandi/MyOrders?search=@search&amp;status=@statusFilter&amp;page=@(currentPage + 1)">Next</a> }
+            </div>
+        }
     }
 </div>

@@ -43,13 +43,23 @@ namespace MandiDirect.Controllers
                 + _db.GetUnreadAnnouncementCount(userId, "Admin");
         }
 
+        private void SetPageData(DataTable rows, string? search, int pageNumber)
+        {
+            int totalRows = rows.Rows.Count == 0 ? 0 : Convert.ToInt32(rows.Rows[0]["TotalRows"]);
+            ViewBag.Search = search ?? "";
+            ViewBag.PageNumber = pageNumber;
+            ViewBag.TotalPages = Math.Max(1, (int)Math.Ceiling(totalRows / 20.0));
+        }
+
         [HttpGet]
-        public IActionResult Hubs()
+        public IActionResult Hubs(string? search = null, int page = 1)
         {
             var accessError = RequireAdmin();
             if (accessError != null) return accessError;
             LoadPage("ManageHubs");
-            ViewBag.Hubs = _db.GetManagedHubs();
+            DataTable hubs = _db.GetManagedHubs(search, Math.Max(1, page));
+            ViewBag.Hubs = hubs;
+            SetPageData(hubs, search, Math.Max(1, page));
             return View();
         }
 
@@ -82,7 +92,7 @@ namespace MandiDirect.Controllers
                 NodeId = id,
                 CityName = hub["CityName"].ToString() ?? "",
                 AreaName = hub["AreaName"].ToString() ?? "",
-                ManagerId = Convert.ToInt32(hub["ManagerID"]),
+                ManagerId = hub["ManagerID"] == DBNull.Value ? 0 : Convert.ToInt32(hub["ManagerID"]),
                 OpenTime = hub["OpenTime"].ToString() ?? "07:00",
                 CloseTime = hub["CloseTime"].ToString() ?? "15:00",
                 DaysOpen = hub["DaysOpen"].ToString() ?? "Whole Week"
@@ -156,6 +166,24 @@ namespace MandiDirect.Controllers
             return RedirectToAction("Hubs");
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult RestoreHub(int id)
+        {
+            var accessError = RequireAdmin();
+            if (accessError != null) return accessError;
+            try
+            {
+                _db.RestoreHub(id);
+                TempData["Success"] = "Hub restored successfully.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("Hubs");
+        }
+
         private static bool IsValidHub(HubForm form, out TimeSpan openTime, out TimeSpan closeTime)
         {
             bool validOpen = TimeSpan.TryParseExact(form.OpenTime, @"hh\:mm",
@@ -170,12 +198,14 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult Produce()
+        public IActionResult Produce(string? search = null, int page = 1)
         {
             var accessError = RequireAdmin();
             if (accessError != null) return accessError;
             LoadPage("ManageProduce");
-            ViewBag.Produce = _db.GetManagedProduce();
+            DataTable produce = _db.GetManagedProduce(search, Math.Max(1, page));
+            ViewBag.Produce = produce;
+            SetPageData(produce, search, Math.Max(1, page));
             return View();
         }
 
@@ -283,6 +313,24 @@ namespace MandiDirect.Controllers
             return RedirectToAction("Produce");
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult RestoreProduce(int id)
+        {
+            var accessError = RequireAdmin();
+            if (accessError != null) return accessError;
+            try
+            {
+                _db.RestoreProduce(id);
+                TempData["Success"] = "Produce restored successfully.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("Produce");
+        }
+
         private static bool IsValidProduce(ProduceForm form)
         {
             bool validImageUrl = Uri.TryCreate(form.ImageUrl, UriKind.Absolute, out Uri? imageUri)
@@ -296,12 +344,14 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult Users()
+        public IActionResult Users(string? search = null, int page = 1)
         {
             var accessError = RequireAdmin();
             if (accessError != null) return accessError;
             LoadPage("ManageUsers");
-            ViewBag.Users = _db.GetManagedUsers();
+            DataTable users = _db.GetManagedUsers(search, Math.Max(1, page));
+            ViewBag.Users = users;
+            SetPageData(users, search, Math.Max(1, page));
             return View();
         }
 
@@ -433,7 +483,7 @@ namespace MandiDirect.Controllers
             return !string.IsNullOrWhiteSpace(form.FullName) && form.FullName.Trim().Length <= 100
                 && validEmail && form.Email.Trim().Length <= 100
                 && !string.IsNullOrWhiteSpace(form.Phone) && form.Phone.Trim().Length <= 20
-                && (form.Role == "Admin" || form.Role == "NodeManager")
+                && (!requirePassword || form.Role == "Admin" || form.Role == "NodeManager")
                 && !string.IsNullOrWhiteSpace(form.CityArea)
                 && (!requirePassword || !string.IsNullOrWhiteSpace(form.Password) && form.Password.Length >= 6);
         }
@@ -503,7 +553,27 @@ namespace MandiDirect.Controllers
             try
             {
                 _db.DeleteAnnouncement(id);
-                TempData["Success"] = "Announcement switched off successfully.";
+                TempData["Success"] = "Announcement deleted successfully.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("Announcements");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult SetAnnouncementActive(int id, bool isActive)
+        {
+            var accessError = RequireAdmin();
+            if (accessError != null) return accessError;
+            try
+            {
+                _db.SetAnnouncementActive(id, isActive);
+                TempData["Success"] = isActive
+                    ? "Announcement activated successfully."
+                    : "Announcement switched off successfully.";
             }
             catch (Exception ex)
             {

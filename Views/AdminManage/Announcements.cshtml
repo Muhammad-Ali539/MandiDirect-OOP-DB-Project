@@ -6,7 +6,7 @@
 
 <div class="page-header">
     <h1 class="page-title">Manage Announcements</h1>
-    <p class="page-subtitle">Edit published notices or switch them off. New notices can be published from Notifications.</p>
+    <p class="page-subtitle">Edit notices, switch them on or off, or permanently delete them. New notices can be published from Notifications.</p>
 </div>
 
 <div class="panel-card">
@@ -33,15 +33,21 @@
                             <td><span class="status-badge @(active ? "status-approved" : "status-cancelled")">@(active ? "Active" : "Inactive")</span></td>
                             <td>
                                 <a href="/AdminManage/EditAnnouncement?id=@announcement["AnnouncementID"]" class="btn-green">Edit</a>
-                                @if (active)
-                                {
-                                    <form method="post" action="/AdminManage/DeleteAnnouncement" style="display:inline;"
-                                          onsubmit="return confirm('Switch off this announcement?');">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="id" value="@announcement["AnnouncementID"]" />
-                                        <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
-                                    </form>
-                                }
+                                <form method="post" action="/AdminManage/SetAnnouncementActive" style="display:inline;"
+                                      onsubmit="return confirm('@(active ? "Switch off" : "Activate") this announcement?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@announcement["AnnouncementID"]" />
+                                    <input type="hidden" name="isActive" value="@(!active)" />
+                                    <button type="submit" class="btn-primary" style="width:auto;background:@(active ? "#b45309" : "#15803d");">
+                                        @(active ? "Switch off" : "Activate")
+                                    </button>
+                                </form>
+                                <form method="post" action="/AdminManage/DeleteAnnouncement" style="display:inline;"
+                                      onsubmit="return confirm('Permanently delete this announcement? If another record uses it, deletion will be refused.');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@announcement["AnnouncementID"]" />
+                                    <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
+                                </form>
                             </td>
                         </tr>
                     }

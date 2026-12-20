@@ -2,6 +2,9 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable hubs = ViewBag.Hubs as DataTable ?? new DataTable();
+    string search = ViewBag.Search as string ?? "";
+    int currentPage = ViewBag.PageNumber ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
 }
 
 <div class="page-header">
@@ -11,9 +14,13 @@
 </div>
 
 <div class="panel-card">
+    <form method="get" action="/AdminManage/Hubs" class="search-form">
+        <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search city, area or manager" />
+        <button type="submit" class="btn-green">Search</button>
+    </form>
     @if (hubs.Rows.Count == 0)
     {
-        <p class="empty-state">No hubs have been added yet.</p>
+        <p class="empty-state">No hubs match your search.</p>
     }
     else
     {
@@ -34,21 +41,40 @@
                             <td>@hub["AreaName"]</td>
                             <td>@hub["OpenTime"]–@hub["CloseTime"]</td>
                             <td>@hub["DaysOpen"]</td>
-                            <td>@hub["ManagerName"]</td>
+                            <td>@(hub["ManagerName"] == DBNull.Value ? "No manager yet" : hub["ManagerName"])</td>
                             <td><span class="status-badge @(active ? "status-approved" : "status-cancelled")">@(active ? "Active" : "Inactive")</span></td>
                             <td>
                                 <a href="/AdminManage/EditHub?id=@hub["NodeID"]" class="btn-green">Edit</a>
-                                <form method="post" action="/AdminManage/DeleteHub" style="display:inline;"
-                                      onsubmit="return confirm('Switch this hub off? Existing order history will remain.');">
-                                    @Html.AntiForgeryToken()
-                                    <input type="hidden" name="id" value="@hub["NodeID"]" />
-                                    <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
-                                </form>
+                                @if (active)
+                                {
+                                    <form method="post" action="/AdminManage/DeleteHub" style="display:inline;"
+                                          onsubmit="return confirm('Switch this hub off? Existing order history will remain.');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@hub["NodeID"]" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <form method="post" action="/AdminManage/RestoreHub" style="display:inline;">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@hub["NodeID"]" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:#15803d;">Restore</button>
+                                    </form>
+                                }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+        </div>
+    }
+    @if (totalPages > 1)
+    {
+        <div class="pagination-controls">
+            @if (currentPage > 1) { <a class="btn-green" href="/AdminManage/Hubs?search=@search&amp;page=@(currentPage - 1)">Previous</a> }
+            <span>Page @currentPage of @totalPages</span>
+            @if (currentPage < totalPages) { <a class="btn-green" href="/AdminManage/Hubs?search=@search&amp;page=@(currentPage + 1)">Next</a> }
         </div>
     }
 </div>

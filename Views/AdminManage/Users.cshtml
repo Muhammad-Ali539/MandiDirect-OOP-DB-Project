@@ -3,6 +3,9 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable users = ViewBag.Users as DataTable ?? new DataTable();
     int currentUserId = ViewBag.UserId ?? 0;
+    string search = ViewBag.Search as string ?? "";
+    int currentPage = ViewBag.PageNumber ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
 }
 
 <div class="page-header">
@@ -12,9 +15,13 @@
 </div>
 
 <div class="panel-card">
+    <form method="get" action="/AdminManage/Users" class="search-form">
+        <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search name, email, role or hub" />
+        <button type="submit" class="btn-green">Search</button>
+    </form>
     @if (users.Rows.Count == 0)
     {
-        <p class="empty-state">No users have been registered yet.</p>
+        <p class="empty-state">No users match your search.</p>
     }
     else
     {
@@ -48,7 +55,7 @@
                                         <input type="hidden" name="id" value="@userId" />
                                         <input type="hidden" name="isActive" value="@(!active)" />
                                         <button type="submit" class="btn-primary" style="width:auto;background:@(active ? "#dc2626" : "#15803d");">
-                                            @(active ? "Deactivate" : "Activate")
+                                            @(active ? "Deactivate" : "Restore")
                                         </button>
                                     </form>
                                 }
@@ -57,6 +64,14 @@
                     }
                 </tbody>
             </table>
+        </div>
+    }
+    @if (totalPages > 1)
+    {
+        <div class="pagination-controls">
+            @if (currentPage > 1) { <a class="btn-green" href="/AdminManage/Users?search=@search&amp;page=@(currentPage - 1)">Previous</a> }
+            <span>Page @currentPage of @totalPages</span>
+            @if (currentPage < totalPages) { <a class="btn-green" href="/AdminManage/Users?search=@search&amp;page=@(currentPage + 1)">Next</a> }
         </div>
     }
 </div>

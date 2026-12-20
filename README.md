@@ -60,7 +60,9 @@
 | :--- | :--- | :--- |
 | Admin | `admin@mandi.com` | `1234` |
 | Zameendar | `farmer@mandi.com` | `1234` |
-| Node Manager | `manager@mandi.com` | `1234` |
+| Node Manager (Model Town Hub) | `manager@mandi.com` | `1234` |
+| Node Manager (Johar Town Hub) | `manager2@mandi.com` | `1234` |
+| Node Manager (Faisal Town Hub) | `manager3@mandi.com` | `1234` |
 | Customer | `ali@mandi.com` | `1234` |
 
 9. Offline hub map images are stored under `wwwroot/images/hub-maps/` using lowercase area names with hyphens (for example, `model-town-hub.png`). The “Open in Google Maps” link is generated from each hub’s city and area and requires internet; no Google Maps API key is used.

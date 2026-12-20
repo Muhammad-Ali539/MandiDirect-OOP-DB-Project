@@ -1,6 +1,15 @@
 USE MandiDirectDB;
 GO
 
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+
 ALTER TABLE dbo.Users ALTER COLUMN Password NVARCHAR(256) NOT NULL;
 GO
 
@@ -251,6 +260,15 @@ IF COL_LENGTH('dbo.Users', 'IsActive') IS NULL
         CONSTRAINT DF_Users_IsActive DEFAULT 1 WITH VALUES;
 GO
 
+IF EXISTS (
+    SELECT 1 FROM sys.columns
+    WHERE object_id = OBJECT_ID('dbo.CityNodes')
+      AND name = 'ManagerID'
+      AND is_nullable = 0
+)
+    ALTER TABLE dbo.CityNodes ALTER COLUMN ManagerID INT NULL;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_AddHub
     @CityName NVARCHAR(50),
     @AreaName NVARCHAR(80),
@@ -347,12 +365,7 @@ BEGIN
         RETURN;
     END;
 
-    DECLARE @CurrentManagerID INT;
-    SELECT @CurrentManagerID = ManagerID
-    FROM dbo.CityNodes
-    WHERE NodeID = @NodeID;
-
-    IF @CurrentManagerID IS NULL
+    IF NOT EXISTS (SELECT 1 FROM dbo.CityNodes WHERE NodeID = @NodeID)
     BEGIN
         RAISERROR('The hub was not found.', 16, 1);
         RETURN;
@@ -378,12 +391,12 @@ BEGIN
         RETURN;
     END;
 
-    IF @ManagerID <> @CurrentManagerID AND EXISTS (
+    IF EXISTS (
         SELECT 1 FROM dbo.CityNodes
         WHERE ManagerID = @ManagerID AND IsActive = 1 AND NodeID <> @NodeID
     )
     BEGIN
-        RAISERROR('This Node Manager is already assigned to another active hub.', 16, 1);
+        RAISERROR('This Node Manager is already assigned to an active hub.', 16, 1);
         RETURN;
     END;
 
@@ -422,6 +435,65 @@ BEGIN
     END;
 
     UPDATE dbo.CityNodes SET IsActive = 0 WHERE NodeID = @NodeID;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_RestoreHub
+    @NodeID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ManagerID INT;
+    SELECT @ManagerID = ManagerID
+    FROM dbo.CityNodes
+    WHERE NodeID = @NodeID;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.CityNodes WHERE NodeID = @NodeID)
+    BEGIN
+        RAISERROR('The hub was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF @ManagerID IS NULL
+       OR NOT EXISTS (
+           SELECT 1 FROM dbo.Users
+           WHERE UserID = @ManagerID AND Role = 'NodeManager' AND IsActive = 1
+       )
+    BEGIN
+        RAISERROR('Assign an active Node Manager before restoring this hub.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE ManagerID = @ManagerID AND IsActive = 1 AND NodeID <> @NodeID
+    )
+    BEGIN
+        RAISERROR('This Node Manager is already assigned to another active hub.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.CityNodes SET IsActive = 1 WHERE NodeID = @NodeID;
+
+        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+        SELECT @NodeID, p.ProduceID, 0
+        FROM dbo.Produce p
+        WHERE p.IsActive = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.NodeInventory ni
+              WHERE ni.NodeID = @NodeID AND ni.ProduceID = p.ProduceID
+          );
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -566,6 +638,41 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_RestoreProduce
+    @ProduceID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Produce WHERE ProduceID = @ProduceID)
+    BEGIN
+        RAISERROR('The produce item was not found.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.Produce SET IsActive = 1 WHERE ProduceID = @ProduceID;
+
+        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+        SELECT n.NodeID, @ProduceID, 0
+        FROM dbo.CityNodes n
+        WHERE n.IsActive = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.NodeInventory ni
+              WHERE ni.NodeID = n.NodeID AND ni.ProduceID = @ProduceID
+          );
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_AddManagedUser
     @FullName NVARCHAR(100),
     @Email NVARCHAR(100),
@@ -696,7 +803,33 @@ CREATE OR ALTER PROCEDURE dbo.sp_DeleteAnnouncement
 AS
 BEGIN
     SET NOCOUNT ON;
-    UPDATE dbo.Announcements SET IsActive = 0 WHERE AnnouncementID = @AnnouncementID;
+
+    BEGIN TRY
+        DELETE FROM dbo.Announcements
+        WHERE AnnouncementID = @AnnouncementID;
+
+        IF @@ROWCOUNT = 0
+            RAISERROR('The announcement was not found.', 16, 1);
+    END TRY
+    BEGIN CATCH
+        IF ERROR_NUMBER() = 547
+            THROW 51001, 'This announcement cannot be deleted because it is referenced by other records.', 1;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SetAnnouncementActive
+    @AnnouncementID INT,
+    @IsActive BIT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE dbo.Announcements
+    SET IsActive = @IsActive
+    WHERE AnnouncementID = @AnnouncementID;
+
     IF @@ROWCOUNT = 0
         RAISERROR('The announcement was not found.', 16, 1);
 END;
@@ -713,10 +846,433 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    IF @SuppliedKg <= 0 OR @ExpiryDate <= @HarvestDate
+    BEGIN
+        RAISERROR('Enter a positive weight and an expiry date after harvest.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.CityNodes n
+        JOIN dbo.Users u ON u.UserID = n.ManagerID
+        WHERE n.NodeID = @NodeID AND n.IsActive = 1
+          AND u.Role = 'NodeManager' AND u.IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active hub with an active Node Manager.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.Produce WHERE ProduceID = @ProduceID AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active produce item.', 16, 1);
+        RETURN;
+    END;
+
     INSERT INTO dbo.SupplyBatches
         (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
     VALUES
         (@ZameendarID, @NodeID, @ProduceID, @SuppliedKg, @HarvestDate, @ExpiryDate, 'Pending');
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddSupplyBatchForAllHubs
+    @ZameendarID INT,
+    @ProduceID INT,
+    @SuppliedKg DECIMAL(10, 2),
+    @HarvestDate DATE,
+    @ExpiryDate DATE,
+    @BatchesCreated INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @SuppliedKg <= 0 OR @ExpiryDate <= @HarvestDate
+    BEGIN
+        RAISERROR('Enter a positive weight and an expiry date after harvest.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.Users WHERE UserID = @ZameendarID AND Role = 'Zameendar' AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('The active farmer account was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.Produce WHERE ProduceID = @ProduceID AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active produce item.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        INSERT INTO dbo.SupplyBatches
+            (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
+        SELECT @ZameendarID, n.NodeID, @ProduceID, @SuppliedKg,
+               @HarvestDate, @ExpiryDate, 'Pending'
+        FROM dbo.CityNodes n
+        JOIN dbo.Users manager ON manager.UserID = n.ManagerID
+        WHERE n.IsActive = 1
+          AND manager.Role = 'NodeManager'
+          AND manager.IsActive = 1;
+
+        SET @BatchesCreated = @@ROWCOUNT;
+        IF @BatchesCreated = 0
+            RAISERROR('There are no active hubs with an active Node Manager.', 16, 1);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_GetFarmerBatchHubs
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT n.NodeID, n.CityName, n.AreaName, n.IsActive,
+           CONVERT(VARCHAR(5), n.OpenTime, 108) AS OpenTime,
+           CONVERT(VARCHAR(5), n.CloseTime, 108) AS CloseTime,
+           n.DaysOpen,
+           u.FullName AS ManagerName,
+           CAST(CASE WHEN n.IsActive = 1 AND u.Role = 'NodeManager' AND u.IsActive = 1
+                     THEN 1 ELSE 0 END AS BIT) AS CanReceiveBatches
+    FROM dbo.CityNodes n
+    LEFT JOIN dbo.Users u ON u.UserID = n.ManagerID
+    ORDER BY n.CityName, n.AreaName;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_GetManagerHub
+    @ManagerID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT n.NodeID, n.CityName, n.AreaName,
+           CONVERT(VARCHAR(5), n.OpenTime, 108) AS OpenTime,
+           CONVERT(VARCHAR(5), n.CloseTime, 108) AS CloseTime,
+           n.DaysOpen
+    FROM dbo.CityNodes n
+    JOIN dbo.Users u ON u.UserID = n.ManagerID
+    WHERE n.ManagerID = @ManagerID
+      AND n.IsActive = 1
+      AND u.Role = 'NodeManager'
+      AND u.IsActive = 1;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchFarmerBatches
+    @FarmerID INT,
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT sb.BatchID, cn.CityName, cn.AreaName, p.ProduceName,
+           sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.SupplyBatches sb
+    JOIN dbo.CityNodes cn ON cn.NodeID = sb.NodeID
+    JOIN dbo.Produce p ON p.ProduceID = sb.ProduceID
+    WHERE sb.ZameendarID = @FarmerID
+      AND sb.IsActive = 1
+      AND (
+          @SearchTerm IS NULL
+          OR CONVERT(NVARCHAR(20), sb.BatchID) LIKE N'%' + @SearchTerm + N'%'
+          OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+      )
+    ORDER BY sb.BatchID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchManagerBatches
+    @ManagerID INT,
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT sb.BatchID, u.FullName AS FarmerName, cn.CityName, cn.AreaName,
+           p.ProduceName, sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate, sb.Status,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.SupplyBatches sb
+    JOIN dbo.Users u ON u.UserID = sb.ZameendarID
+    JOIN dbo.CityNodes cn ON cn.NodeID = sb.NodeID
+    JOIN dbo.Users manager
+      ON manager.UserID = cn.ManagerID
+     AND manager.Role = 'NodeManager'
+     AND manager.IsActive = 1
+    JOIN dbo.Produce p ON p.ProduceID = sb.ProduceID
+    WHERE sb.IsActive = 1
+      AND cn.ManagerID = @ManagerID
+      AND cn.IsActive = 1
+      AND (
+          @SearchTerm IS NULL
+          OR CONVERT(NVARCHAR(20), sb.BatchID) LIKE N'%' + @SearchTerm + N'%'
+          OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+      )
+    ORDER BY sb.BatchID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchCustomerOrders
+    @CustomerID INT,
+    @Status NVARCHAR(30) = NULL,
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Status = COALESCE(NULLIF(LTRIM(RTRIM(@Status)), ''), 'Active');
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT o.OrderID, o.OrderDate, o.TotalAmount, cn.CityName, cn.AreaName,
+           p.ProduceName, oi.QuantityKg, d.ReceiptCode, d.PickupStatus,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.Orders o
+    JOIN dbo.OrderItems oi ON oi.OrderID = o.OrderID
+    JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+    JOIN dbo.CityNodes cn ON cn.NodeID = o.NodeID
+    JOIN dbo.Produce p ON p.ProduceID = oi.ProduceID
+    WHERE o.CustomerID = @CustomerID
+      AND (
+          @Status = 'All'
+          OR (@Status = 'Active' AND d.PickupStatus <> 'Cancelled')
+          OR (@Status = 'ReadyForPickup' AND d.PickupStatus = 'ReadyForPickup')
+          OR (@Status = 'Completed' AND d.PickupStatus = 'Collected')
+          OR (@Status = 'Cancelled' AND d.PickupStatus = 'Cancelled')
+      )
+      AND (
+          @SearchTerm IS NULL
+          OR CONVERT(NVARCHAR(20), o.OrderID) LIKE N'%' + @SearchTerm + N'%'
+          OR d.ReceiptCode LIKE N'%' + @SearchTerm + N'%'
+          OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+      )
+    ORDER BY o.OrderDate DESC, o.OrderID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchManagerOrders
+    @ManagerID INT,
+    @Status NVARCHAR(30) = NULL,
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Status = COALESCE(NULLIF(LTRIM(RTRIM(@Status)), ''), 'Active');
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT o.OrderID, o.OrderDate, o.TotalAmount, u.FullName AS CustomerName,
+           cn.CityName, cn.AreaName, p.ProduceName, oi.QuantityKg,
+           d.ReceiptCode, d.PickupStatus,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.Orders o
+    JOIN dbo.Users u ON u.UserID = o.CustomerID
+    JOIN dbo.OrderItems oi ON oi.OrderID = o.OrderID
+    JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+    JOIN dbo.CityNodes cn ON cn.NodeID = o.NodeID
+    JOIN dbo.Produce p ON p.ProduceID = oi.ProduceID
+    JOIN dbo.Users manager ON manager.UserID = cn.ManagerID
+    WHERE cn.ManagerID = @ManagerID
+      AND cn.IsActive = 1
+      AND manager.Role = 'NodeManager'
+      AND manager.IsActive = 1
+      AND (
+          @Status = 'All'
+          OR (@Status = 'Active' AND d.PickupStatus <> 'Cancelled')
+          OR (@Status = 'ReadyForPickup' AND d.PickupStatus = 'ReadyForPickup')
+          OR (@Status = 'Completed' AND d.PickupStatus = 'Collected')
+          OR (@Status = 'Cancelled' AND d.PickupStatus = 'Cancelled')
+      )
+      AND (
+          @SearchTerm IS NULL
+          OR CONVERT(NVARCHAR(20), o.OrderID) LIKE N'%' + @SearchTerm + N'%'
+          OR d.ReceiptCode LIKE N'%' + @SearchTerm + N'%'
+          OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+      )
+    ORDER BY o.OrderDate DESC, o.OrderID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchAdminOrders
+    @Status NVARCHAR(30) = NULL,
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Status = COALESCE(NULLIF(LTRIM(RTRIM(@Status)), ''), 'Active');
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT o.OrderID, o.OrderDate, o.TotalAmount, u.FullName AS CustomerName,
+           cn.CityName, cn.AreaName, p.ProduceName, oi.QuantityKg,
+           d.ReceiptCode, d.PickupStatus,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.Orders o
+    JOIN dbo.Users u ON u.UserID = o.CustomerID
+    JOIN dbo.OrderItems oi ON oi.OrderID = o.OrderID
+    JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+    JOIN dbo.CityNodes cn ON cn.NodeID = o.NodeID
+    JOIN dbo.Produce p ON p.ProduceID = oi.ProduceID
+    WHERE (
+          @Status = 'All'
+          OR (@Status = 'Active' AND d.PickupStatus <> 'Cancelled')
+          OR (@Status = 'ReadyForPickup' AND d.PickupStatus = 'ReadyForPickup')
+          OR (@Status = 'Completed' AND d.PickupStatus = 'Collected')
+          OR (@Status = 'Cancelled' AND d.PickupStatus = 'Cancelled')
+      )
+      AND (
+          @SearchTerm IS NULL
+          OR CONVERT(NVARCHAR(20), o.OrderID) LIKE N'%' + @SearchTerm + N'%'
+          OR d.ReceiptCode LIKE N'%' + @SearchTerm + N'%'
+          OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+          OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+          OR u.FullName LIKE N'%' + @SearchTerm + N'%'
+      )
+    ORDER BY o.OrderDate DESC, o.OrderID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchManagedHubs
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT cn.NodeID, cn.CityName, cn.AreaName,
+           CONVERT(VARCHAR(5), cn.OpenTime, 108) AS OpenTime,
+           CONVERT(VARCHAR(5), cn.CloseTime, 108) AS CloseTime,
+           cn.DaysOpen, u.FullName AS ManagerName, cn.IsActive,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.CityNodes cn
+    LEFT JOIN dbo.Users u ON u.UserID = cn.ManagerID
+    WHERE @SearchTerm IS NULL
+       OR cn.CityName LIKE N'%' + @SearchTerm + N'%'
+       OR cn.AreaName LIKE N'%' + @SearchTerm + N'%'
+       OR u.FullName LIKE N'%' + @SearchTerm + N'%'
+       OR (cn.IsActive = 1 AND 'Active' LIKE N'%' + @SearchTerm + N'%')
+       OR (cn.IsActive = 0 AND 'Inactive' LIKE N'%' + @SearchTerm + N'%')
+    ORDER BY cn.CityName, cn.AreaName
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchManagedProduce
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT p.ProduceID, p.ProduceName, p.CategoryID, c.CategoryName,
+           p.Description, p.ImageUrl, p.IsActive,
+           pp.FarmPricePerKg, pp.RetailPricePerKg,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.Produce p
+    JOIN dbo.Categories c ON c.CategoryID = p.CategoryID
+    LEFT JOIN dbo.ProducePrices pp
+      ON pp.ProduceID = p.ProduceID AND pp.IsCurrent = 1
+    WHERE @SearchTerm IS NULL
+       OR p.ProduceName LIKE N'%' + @SearchTerm + N'%'
+       OR c.CategoryName LIKE N'%' + @SearchTerm + N'%'
+       OR (p.IsActive = 1 AND 'Active' LIKE N'%' + @SearchTerm + N'%')
+       OR (p.IsActive = 0 AND 'Inactive' LIKE N'%' + @SearchTerm + N'%')
+    ORDER BY c.CategoryName, p.ProduceName
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SearchManagedUsers
+    @SearchTerm NVARCHAR(120) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @SearchTerm = NULLIF(LTRIM(RTRIM(@SearchTerm)), '');
+    SET @PageNumber = CASE WHEN @PageNumber < 1 THEN 1 ELSE @PageNumber END;
+    SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
+
+    SELECT u.UserID, u.FullName, u.Email, u.Phone, u.Role, u.CityArea,
+           u.IsActive, cn.AreaName AS HubName,
+           COUNT(*) OVER() AS TotalRows
+    FROM dbo.Users u
+    LEFT JOIN dbo.CityNodes cn ON cn.CityName + ' - ' + cn.AreaName = u.CityArea
+    WHERE (
+          @SearchTerm IS NULL
+          OR u.FullName LIKE N'%' + @SearchTerm + N'%'
+          OR u.Email LIKE N'%' + @SearchTerm + N'%'
+          OR u.Role LIKE N'%' + @SearchTerm + N'%'
+          OR u.CityArea LIKE N'%' + @SearchTerm + N'%'
+          OR (u.IsActive = 1 AND 'Active' LIKE N'%' + @SearchTerm + N'%')
+          OR (u.IsActive = 0 AND 'Inactive' LIKE N'%' + @SearchTerm + N'%')
+      )
+    ORDER BY u.FullName
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
 END;
 GO
 
@@ -871,55 +1427,69 @@ IF COL_LENGTH('dbo.SupplyBatches', 'IsActive') IS NULL
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_ApproveBatch
-    @BatchID INT
+    @BatchID INT,
+    @ManagerID INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @NodeID INT;
-    DECLARE @ProduceID INT;
-    DECLARE @Kg DECIMAL(10, 2);
-    DECLARE @Status NVARCHAR(20);
+    BEGIN TRY
+        BEGIN TRANSACTION;
 
-    SELECT @NodeID = NodeID,
-           @ProduceID = ProduceID,
-           @Kg = SuppliedKg,
-           @Status = Status
-    FROM dbo.SupplyBatches
-    WHERE BatchID = @BatchID AND IsActive = 1;
+        DECLARE @NodeID INT;
+        DECLARE @ProduceID INT;
+        DECLARE @Kg DECIMAL(10, 2);
+        DECLARE @Status NVARCHAR(20);
 
-    IF @Status IS NULL
-    BEGIN
-        RAISERROR('Active batch was not found.', 16, 1);
-        RETURN;
-    END;
+        SELECT @NodeID = NodeID,
+               @ProduceID = ProduceID,
+               @Kg = SuppliedKg,
+               @Status = Status
+        FROM dbo.SupplyBatches WITH (UPDLOCK, HOLDLOCK)
+        WHERE BatchID = @BatchID AND IsActive = 1;
 
-    IF @Status <> 'Pending'
-    BEGIN
-        RAISERROR('Batch already processed.', 16, 1);
-        RETURN;
-    END;
+        IF @Status IS NULL
+            RAISERROR('Active batch was not found.', 16, 1);
 
-    UPDATE dbo.SupplyBatches
-    SET Status = 'Received'
-    WHERE BatchID = @BatchID AND Status = 'Pending' AND IsActive = 1;
+        IF @Status <> 'Pending'
+            RAISERROR('Batch already processed.', 16, 1);
 
-    IF @@ROWCOUNT <> 1
-    BEGIN
-        RAISERROR('Batch already processed.', 16, 1);
-        RETURN;
-    END;
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.CityNodes n
+            JOIN dbo.Users u ON u.UserID = n.ManagerID
+            WHERE n.NodeID = @NodeID
+              AND n.ManagerID = @ManagerID
+              AND n.IsActive = 1
+              AND u.Role = 'NodeManager'
+              AND u.IsActive = 1
+        )
+            RAISERROR('You can only approve batches for your active hub.', 16, 1);
 
-    IF EXISTS (
-        SELECT 1 FROM dbo.NodeInventory
-        WHERE NodeID = @NodeID AND ProduceID = @ProduceID
-    )
-        UPDATE dbo.NodeInventory
-        SET AvailableKg = AvailableKg + @Kg
-        WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
-    ELSE
-        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
-        VALUES (@NodeID, @ProduceID, @Kg);
+        UPDATE dbo.SupplyBatches
+        SET Status = 'Received'
+        WHERE BatchID = @BatchID AND Status = 'Pending' AND IsActive = 1;
+
+        IF @@ROWCOUNT <> 1
+            RAISERROR('Batch already processed.', 16, 1);
+
+        IF EXISTS (
+            SELECT 1 FROM dbo.NodeInventory WITH (UPDLOCK, HOLDLOCK)
+            WHERE NodeID = @NodeID AND ProduceID = @ProduceID
+        )
+            UPDATE dbo.NodeInventory
+            SET AvailableKg = AvailableKg + @Kg
+            WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+        ELSE
+            INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+            VALUES (@NodeID, @ProduceID, @Kg);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -1166,6 +1736,61 @@ GO
 EXEC dbo.sp_BackfillNodeInventory;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_VerifyReceipt
+    @ReceiptCode NVARCHAR(10),
+    @NodeID INT,
+    @ManagerID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM dbo.CityNodes n
+        JOIN dbo.Users u ON u.UserID = n.ManagerID
+        WHERE n.NodeID = @NodeID
+          AND n.ManagerID = @ManagerID
+          AND n.IsActive = 1
+          AND u.Role = 'NodeManager'
+          AND u.IsActive = 1
+    )
+    BEGIN
+        RAISERROR('You can only verify receipts for your active hub.', 16, 1);
+        RETURN;
+    END;
+
+    DECLARE @OrderID INT;
+    DECLARE @Status NVARCHAR(20);
+
+    SELECT @OrderID = d.OrderID, @Status = d.PickupStatus
+    FROM dbo.Deliveries d
+    JOIN dbo.Orders o ON o.OrderID = d.OrderID
+    WHERE d.ReceiptCode = @ReceiptCode AND o.NodeID = @NodeID;
+
+    IF @OrderID IS NULL
+    BEGIN
+        RAISERROR('Invalid receipt code for this city node.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Status = 'Collected'
+    BEGIN
+        RAISERROR('This order has already been collected.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Status = 'Cancelled'
+    BEGIN
+        RAISERROR('This order was cancelled.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.Deliveries
+    SET PickupStatus = 'Collected', CollectedAt = GETDATE()
+    WHERE OrderID = @OrderID;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_AddDemoOrder
     @CustomerID INT,
     @NodeID INT,
@@ -1204,6 +1829,7 @@ BEGIN
         DECLARE @Stock DECIMAL(10, 2);
         DECLARE @Price DECIMAL(10, 2);
         DECLARE @OrderID INT;
+        DECLARE @ManagerID INT;
 
         SELECT @Stock = AvailableKg
         FROM dbo.NodeInventory WITH (UPDLOCK, HOLDLOCK)
@@ -1233,7 +1859,13 @@ BEGIN
         VALUES (@OrderID, @ReceiptCode, 'ReadyForPickup');
 
         IF @PickupStatus = 'Collected'
-            EXEC dbo.sp_VerifyReceipt @ReceiptCode = @ReceiptCode, @NodeID = @NodeID;
+        BEGIN
+            SELECT @ManagerID = ManagerID FROM dbo.CityNodes WHERE NodeID = @NodeID;
+            EXEC dbo.sp_VerifyReceipt
+                @ReceiptCode = @ReceiptCode,
+                @NodeID = @NodeID,
+                @ManagerID = @ManagerID;
+        END;
         ELSE IF @PickupStatus = 'Cancelled'
         BEGIN
             UPDATE dbo.NodeInventory
@@ -1262,6 +1894,9 @@ BEGIN
 DECLARE @DemoCustomerID INT;
 DECLARE @DemoFarmerID INT;
 DECLARE @DemoAdminID INT;
+DECLARE @ModelTownManagerID INT;
+DECLARE @JoharTownManagerID INT;
+DECLARE @FaisalTownManagerID INT;
 DECLARE @ModelTownNodeID INT;
 DECLARE @JoharTownNodeID INT;
 DECLARE @FaisalTownNodeID INT;
@@ -1270,6 +1905,65 @@ DECLARE @SpinachID INT;
 DECLARE @RootCategoryID INT;
 DECLARE @LeafyCategoryID INT;
 DECLARE @FruitCategoryID INT;
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager@mandi.com'
+)
+    INSERT INTO dbo.Users
+        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+    VALUES
+        ('Bilal NodeManager', 'manager@mandi.com', '1234', '03003333333',
+         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Model Town Hub');
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager2@mandi.com'
+)
+    INSERT INTO dbo.Users
+        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+    VALUES
+        ('Johar Town Manager', 'manager2@mandi.com', '1234', '03110000002',
+         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Johar Town Hub');
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager3@mandi.com'
+)
+    INSERT INTO dbo.Users
+        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+    VALUES
+        ('Faisal Town Manager', 'manager3@mandi.com', '1234', '03110000003',
+         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Faisal Town');
+
+SELECT @ModelTownManagerID = UserID
+FROM dbo.Users
+WHERE LOWER(Email) = 'manager@mandi.com' AND Role = 'NodeManager' AND IsActive = 1;
+SELECT @JoharTownManagerID = UserID
+FROM dbo.Users
+WHERE LOWER(Email) = 'manager2@mandi.com' AND Role = 'NodeManager' AND IsActive = 1;
+SELECT @FaisalTownManagerID = UserID
+FROM dbo.Users
+WHERE LOWER(Email) = 'manager3@mandi.com' AND Role = 'NodeManager' AND IsActive = 1;
+
+IF @ModelTownManagerID IS NULL OR @JoharTownManagerID IS NULL OR @FaisalTownManagerID IS NULL
+    THROW 50011, 'The three demo Node Manager accounts must be active NodeManager users.', 1;
+
+UPDATE dbo.CityNodes
+SET ManagerID = NULL
+WHERE CityName = 'Lahore'
+  AND AreaName IN (
+      'Wapda Town', 'Ameer Chowk', 'UET Station', 'Valencia Town', 'Lake City',
+      'Akbar Chowk', 'Ali Town', 'Railway Station', 'Anarkali', 'GPO', 'Sabza Zar'
+  )
+  AND ManagerID = @ModelTownManagerID;
+
+UPDATE dbo.CityNodes
+SET ManagerID = @ModelTownManagerID
+WHERE CityName = 'Lahore' AND AreaName = 'Model Town Hub' AND IsActive = 1;
+UPDATE dbo.CityNodes
+SET ManagerID = @JoharTownManagerID
+WHERE CityName = 'Lahore' AND AreaName = 'Johar Town Hub' AND IsActive = 1;
+UPDATE dbo.CityNodes
+SET ManagerID = @FaisalTownManagerID
+WHERE CityName = 'Lahore' AND AreaName = 'Faisal Town' AND IsActive = 1;
 
 SELECT @DemoCustomerID = UserID
 FROM dbo.Users
@@ -1326,6 +2020,7 @@ DECLARE @StockProduceID INT;
 DECLARE @StockKg DECIMAL(10, 2);
 DECLARE @StockBatchID INT;
 DECLARE @StockBatchStatus NVARCHAR(20);
+DECLARE @StockManagerID INT;
 DECLARE @StockHarvestDate DATE = '2026-01-01';
 DECLARE @StockExpiryDate DATE = '2099-12-31';
 
@@ -1341,6 +2036,10 @@ BEGIN
 
     SET @StockBatchID = NULL;
     SET @StockBatchStatus = NULL;
+    SET @StockManagerID = NULL;
+    SELECT @StockManagerID = ManagerID
+    FROM dbo.CityNodes
+    WHERE NodeID = @StockNodeID;
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -1375,7 +2074,9 @@ BEGIN
         ORDER BY BatchID;
 
         IF @StockBatchStatus = 'Pending'
-            EXEC dbo.sp_ApproveBatch @BatchID = @StockBatchID;
+            EXEC dbo.sp_ApproveBatch
+                @BatchID = @StockBatchID,
+                @ManagerID = @StockManagerID;
 
         COMMIT TRANSACTION;
     END TRY
@@ -1497,4 +2198,23 @@ END;
 GO
 
 EXEC dbo.sp_SeedDemoData;
+GO
+
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID('dbo.CityNodes')
+      AND name = 'UX_CityNodes_ActiveManager'
+)
+    CREATE UNIQUE INDEX UX_CityNodes_ActiveManager
+        ON dbo.CityNodes (ManagerID)
+        WHERE IsActive = 1 AND ManagerID IS NOT NULL;
 GO

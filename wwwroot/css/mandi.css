@@ -95,6 +95,25 @@ body {
     margin-bottom: 14px;
 }
 
+.search-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.search-form .input-control {
+    max-width: 420px;
+}
+
+.pagination-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 16px;
+}
+
 .form-row-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -584,6 +603,19 @@ label {
     width: 100%;
     border-collapse: collapse;
     background-color: #ffffff;
+}
+
+.search-form {
+    align-items: stretch;
+    flex-direction: column;
+}
+
+.search-form .input-control {
+    max-width: none;
+}
+
+.pagination-controls {
+    flex-wrap: wrap;
 }
 
 .table-scroll {
