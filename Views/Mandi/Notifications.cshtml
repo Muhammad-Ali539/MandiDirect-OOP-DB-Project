@@ -43,7 +43,7 @@
     <h2 class="panel-title">Admin Announcements</h2>
     @if (announcements.Rows.Count == 0)
     {
-        <p>No announcements have been published.</p>
+        <p class="empty-state">No announcements have been published.</p>
     }
     else
     {
@@ -62,7 +62,7 @@
     <h2 class="panel-title">Unread Messages (@unreadMessages.Rows.Count)</h2>
     @if (unreadMessages.Rows.Count == 0)
     {
-        <p>No unread messages.</p>
+        <p class="empty-state">No unread messages.</p>
     }
     else
     {
@@ -93,10 +93,11 @@
         </div>
         @if (alerts.Rows.Count == 0)
         {
-            <p>No unread low-stock alerts.</p>
+            <p class="empty-state">No unread low-stock alerts.</p>
         }
         else
         {
+            <div class="table-scroll">
             <table class="data-table">
                 <thead>
                     <tr><th>Hub</th><th>Produce</th><th>Alert</th><th>Created</th></tr>
@@ -113,6 +114,7 @@
                     }
                 </tbody>
             </table>
+            </div>
         }
     </div>
 }

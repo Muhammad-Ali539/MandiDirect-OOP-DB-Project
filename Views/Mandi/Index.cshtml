@@ -21,6 +21,9 @@
         .ok { background: #dcfce7; color: #14532d; padding: 10px; border-radius: 5px; margin-bottom: 12px; }
         .err { background: #fee2e2; color: #7f1d1d; padding: 10px; border-radius: 5px; margin-bottom: 12px; }
         table { width: 100%; border-collapse: collapse; background: #fff; }
+        .table-scroll { width: 100%; overflow-x: auto; }
+        .table-scroll table { min-width: 620px; }
+        .empty-state-cell { padding: 16px; color: #4b5563; text-align: center; }
         th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
         th { background: #eef2f6; }
         input, select, button { padding: 6px 8px; margin: 4px 0; }
@@ -124,6 +127,7 @@
 
     <!-- Available Produce Table -->
     <h3>Available Produce at Node #@nodeId</h3>
+    <div class="table-scroll">
     <table>
         <thead>
             <tr>
@@ -135,17 +139,25 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (DataRow r in produce.Rows)
+            @if (produce.Rows.Count == 0)
             {
-                <tr>
-                    <td>@r["ProduceID"]</td>
-                    <td>@r["ProduceName"]</td>
-                    <td>@r["CategoryName"]</td>
-                    <td>Rs. @r["RetailPricePerKg"]</td>
-                    <td>@r["AvailableKg"] Kg</td>
-                </tr>
+                <tr><td colspan="5" class="empty-state-cell">No produce available at this hub yet.</td></tr>
+            }
+            else
+            {
+                @foreach (DataRow r in produce.Rows)
+                {
+                    <tr>
+                        <td>@r["ProduceID"]</td>
+                        <td>@r["ProduceName"]</td>
+                        <td>@r["CategoryName"]</td>
+                        <td>Rs. @r["RetailPricePerKg"]</td>
+                        <td>@r["AvailableKg"] Kg</td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
+    </div>
 </body>
 </html>

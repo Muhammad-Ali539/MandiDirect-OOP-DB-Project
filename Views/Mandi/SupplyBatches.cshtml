@@ -60,6 +60,7 @@
 
     <div class="panel-card">
         <h2 class="panel-title">Submitted Batches</h2>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -76,7 +77,7 @@
                 @if (batches.Rows.Count == 0)
                 {
                     <tr>
-                        <td colspan="7">No batches submitted yet</td>
+                        <td colspan="7" class="empty-state-cell">No batches submitted yet</td>
                     </tr>
                 }
                 else
@@ -85,7 +86,7 @@
                     {
                         string status = b["Status"].ToString() ?? "";
                         string statusClass = status == "Pending" ? "status-pending"
-                            : status == "Received" ? "status-approved"
+                            : status == "Received" || status == "Approved" || status == "Completed" ? "status-approved"
                             : "status-rejected";
                         <tr>
                             <td>#@b["BatchID"]</td>
@@ -114,6 +115,7 @@
                 }
             </tbody>
         </table>
+        </div>
     </div>
 </div>
 

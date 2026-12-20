@@ -42,7 +42,8 @@
         <div class="msg-err">This order was cancelled. Do not use its pickup code.</div>
     }
 
-    <table class="data-table" style="margin-bottom:18px;">
+    <div class="table-scroll">
+    <table class="data-table data-table-details" style="margin-bottom:18px;">
         <tr><th>Order ID</th><td>#@r["OrderID"]</td></tr>
         <tr><th>Order Date</th><td>@r["OrderDate"]</td></tr>
         <tr><th>Customer</th><td>@r["CustomerName"]</td></tr>
@@ -53,8 +54,9 @@
         <tr><th>Payment Method</th><td>@paymentMethod</td></tr>
         <tr><th>Demo Payment Record</th><td>Rs. @r["AmountPaid"] · @Convert.ToDateTime(r["PaidAt"]).ToString("dd MMM yyyy h:mm tt")</td></tr>
         <tr><th>Payment Note</th><td>@(status == "Cancelled" ? "Order cancelled. This project did not charge or refund real money." : "Payment is simulated for this project; no real money was processed.")</td></tr>
-        <tr><th>Order Status</th><td><span class="tag-pill">@statusLabel</span></td></tr>
+        <tr><th>Order Status</th><td><span class="status-badge @(status == "ReadyForPickup" ? "status-ready-for-pickup" : status == "Collected" ? "status-approved" : "status-cancelled")">@statusLabel</span></td></tr>
     </table>
+    </div>
 
     <div style="display:flex; gap:10px;">
         <button type="button" onclick="window.print()" class="btn-primary" style="flex:1;">Print Receipt</button>

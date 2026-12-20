@@ -52,6 +52,7 @@
 
 <div class="panel-card">
     <h2 class="panel-title">All Incoming Harvest Batches</h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -65,18 +66,30 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (DataRow b in batches.Rows)
+            @if (batches.Rows.Count == 0)
             {
-                <tr>
-                    <td>#@b["BatchID"]</td>
-                    <td>@b["FarmerName"]</td>
-                    <td>@b["AreaName"]</td>
-                    <td>@b["ProduceName"]</td>
-                    <td>@b["SuppliedKg"] Kg</td>
-                    <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
-                    <td><span class="tag-pill">@b["Status"]</span></td>
-                </tr>
+                <tr><td colspan="7" class="empty-state-cell">No batches found yet.</td></tr>
+            }
+            else
+            {
+                @foreach (DataRow b in batches.Rows)
+                {
+                    string status = b["Status"].ToString() ?? "";
+                    string statusClass = status == "Pending" ? "status-pending"
+                        : status == "Received" || status == "Approved" || status == "Completed" ? "status-approved"
+                        : "status-rejected";
+                    <tr>
+                        <td>#@b["BatchID"]</td>
+                        <td>@b["FarmerName"]</td>
+                        <td>@b["AreaName"]</td>
+                        <td>@b["ProduceName"]</td>
+                        <td>@b["SuppliedKg"] Kg</td>
+                        <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
+                        <td><span class="status-badge @statusClass">@status</span></td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
+    </div>
 </div>

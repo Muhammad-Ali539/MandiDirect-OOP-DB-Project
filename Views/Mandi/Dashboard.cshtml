@@ -71,11 +71,11 @@
             <h2 class="panel-title">Sales by Hub</h2>
             @if (nodeSales.Rows.Count == 0)
             {
-                <p>No hub sales to display yet.</p>
+                <p class="empty-state">No hub sales to display yet.</p>
             }
             else
             {
-                <div style="overflow-x:auto;">
+                <div class="table-scroll">
                     <table class="data-table">
                         <thead>
                             <tr><th>Hub</th><th>Orders</th><th>Revenue</th><th>Profit</th></tr>
@@ -108,7 +108,7 @@
             <h2 class="panel-title">Revenue by Hub</h2>
             @if (nodeSales.Rows.Count == 0)
             {
-                <p>No hub sales to chart yet.</p>
+                <p class="empty-state">No hub sales to chart yet.</p>
             }
             else
             {
@@ -134,11 +134,11 @@
         <h2 class="panel-title">Newest Open Low-Stock Alerts</h2>
         @if (lowStockAlerts.Rows.Count == 0)
         {
-            <p>No open low-stock alerts.</p>
+            <p class="empty-state">No open low-stock alerts.</p>
         }
         else
         {
-            <div style="overflow-x:auto;">
+            <div class="table-scroll">
                 <table class="data-table">
                     <thead>
                         <tr><th>Hub</th><th>Produce</th><th>Kg left</th><th>Created</th></tr>
@@ -167,7 +167,7 @@ else
             <h2 class="panel-title">Latest order</h2>
             @if (latestOrder == null)
             {
-                <p>No orders yet</p>
+                <p class="empty-state">No orders yet</p>
                 <a href="/Mandi/Shop" class="btn-green">Shop fresh produce</a>
             }
             else

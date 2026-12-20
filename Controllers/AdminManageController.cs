@@ -23,7 +23,7 @@ namespace MandiDirect.Controllers
                 return RedirectToAction("Login", "Account");
 
             if (HttpContext.Session.GetString("UserRole") != "Admin")
-                return Forbid();
+                return StatusCode(StatusCodes.Status403Forbidden);
 
             return null;
         }

@@ -4,8 +4,8 @@
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
 }
 
-<div style="display:grid; grid-template-columns: 1fr 2fr; gap:20px;">
-    <div style="background:#fff; padding:20px; border-radius:8px;">
+<div class="two-col-grid">
+    <div class="panel-card">
         <h3 style="margin-top:0;">Send Harvest Batch to Hub</h3>
         <form method="post" action="/Mandi/AddBatch">
             <label>City Hub:</label><br />
@@ -35,9 +35,10 @@
         </form>
     </div>
 
-    <div style="background:#fff; padding:20px; border-radius:8px;">
+    <div class="panel-card">
         <h3 style="margin-top:0;">My Supplied Batches</h3>
-        <table style="width:100%; border-collapse:collapse;">
+        <div class="table-scroll">
+        <table class="data-table">
             <tr style="background:#f3f4f6;">
                 <th style="padding:8px; border:1px solid #ddd;">Batch #</th>
                 <th style="padding:8px; border:1px solid #ddd;">Hub</th>
@@ -45,16 +46,28 @@
                 <th style="padding:8px; border:1px solid #ddd;">Weight</th>
                 <th style="padding:8px; border:1px solid #ddd;">Status</th>
             </tr>
-            @foreach (DataRow b in batches.Rows)
+            @if (batches.Rows.Count == 0)
             {
-                <tr>
-                    <td style="padding:8px; border:1px solid #ddd;">#@b["BatchID"]</td>
-                    <td style="padding:8px; border:1px solid #ddd;">@b["AreaName"]</td>
-                    <td style="padding:8px; border:1px solid #ddd;">@b["ProduceName"]</td>
-                    <td style="padding:8px; border:1px solid #ddd;">@b["SuppliedKg"] Kg</td>
-                    <td style="padding:8px; border:1px solid #ddd;">@b["Status"]</td>
-                </tr>
+                <tr><td colspan="5" class="empty-state-cell">No batches submitted yet.</td></tr>
+            }
+            else
+            {
+                @foreach (DataRow b in batches.Rows)
+                {
+                    string status = b["Status"].ToString() ?? "";
+                    string statusClass = status == "Pending" ? "status-pending"
+                        : status == "Received" || status == "Approved" || status == "Completed" ? "status-approved"
+                        : "status-rejected";
+                    <tr>
+                        <td style="padding:8px; border:1px solid #ddd;">#@b["BatchID"]</td>
+                        <td style="padding:8px; border:1px solid #ddd;">@b["AreaName"]</td>
+                        <td style="padding:8px; border:1px solid #ddd;">@b["ProduceName"]</td>
+                        <td style="padding:8px; border:1px solid #ddd;">@b["SuppliedKg"] Kg</td>
+                        <td style="padding:8px; border:1px solid #ddd;"><span class="status-badge @statusClass">@status</span></td>
+                    </tr>
+                }
             }
         </table>
+        </div>
     </div>
 </div>

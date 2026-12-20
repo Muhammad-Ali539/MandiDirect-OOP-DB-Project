@@ -14,11 +14,11 @@
 <div class="panel-card">
     @if (users.Rows.Count == 0)
     {
-        <p>No users have been registered yet.</p>
+        <p class="empty-state">No users have been registered yet.</p>
     }
     else
     {
-        <div style="overflow-x:auto;">
+        <div class="table-scroll">
             <table class="data-table">
                 <thead>
                     <tr><th>Name</th><th>Email</th><th>Role</th><th>Hub</th><th>Status</th><th>Actions</th></tr>
@@ -33,7 +33,7 @@
                             <td>@user["Email"]</td>
                             <td>@user["Role"]</td>
                             <td>@user["CityArea"]</td>
-                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td><span class="status-badge @(active ? "status-approved" : "status-cancelled")">@(active ? "Active" : "Inactive")</span></td>
                             <td>
                                 <a href="/AdminManage/EditUser?id=@userId" class="btn-green">Edit</a>
                                 @if (active && userId == currentUserId)

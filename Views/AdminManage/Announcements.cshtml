@@ -12,11 +12,11 @@
 <div class="panel-card">
     @if (announcements.Rows.Count == 0)
     {
-        <p>No announcements have been published.</p>
+        <p class="empty-state">No announcements have been published.</p>
     }
     else
     {
-        <div style="overflow-x:auto;">
+        <div class="table-scroll">
             <table class="data-table">
                 <thead>
                     <tr><th>Title</th><th>Audience</th><th>Message</th><th>Created</th><th>Status</th><th>Actions</th></tr>
@@ -30,7 +30,7 @@
                             <td>@announcement["Audience"]</td>
                             <td>@announcement["MessageText"]</td>
                             <td>@Convert.ToDateTime(announcement["CreatedAt"]).ToString("dd MMM yyyy")</td>
-                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td><span class="status-badge @(active ? "status-approved" : "status-cancelled")">@(active ? "Active" : "Inactive")</span></td>
                             <td>
                                 <a href="/AdminManage/EditAnnouncement?id=@announcement["AnnouncementID"]" class="btn-green">Edit</a>
                                 @if (active)
