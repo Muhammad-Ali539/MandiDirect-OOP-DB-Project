@@ -10,32 +10,38 @@ DECLARE @StockAfterOrder DECIMAL(10, 2);
 DECLARE @NewOrderID INT;
 DECLARE @ReceiptCode NVARCHAR(10);
 
-SELECT @CustomerID = UserID FROM dbo.Users WHERE Email = 'ali@mandi.com';
-SELECT @NodeID = NodeID FROM dbo.CityNodes
-WHERE CityName = 'Lahore' AND AreaName = 'Model Town Hub';
-SELECT @ProduceID = ProduceID FROM dbo.Produce WHERE ProduceName = 'Fresh Potatoes';
-SELECT @StockBefore = AvailableKg FROM dbo.NodeInventory
-WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+BEGIN TRY
+    SELECT @CustomerID = UserID FROM dbo.Users WHERE Email = 'ali@mandi.com';
+    SELECT @NodeID = NodeID FROM dbo.CityNodes
+    WHERE CityName = 'Lahore' AND AreaName = 'Model Town Hub';
+    SELECT @ProduceID = ProduceID FROM dbo.Produce WHERE ProduceName = 'Fresh Potatoes';
+    SELECT @StockBefore = AvailableKg FROM dbo.NodeInventory
+    WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
 
-BEGIN TRANSACTION;
-EXEC dbo.sp_PlaceOrder
-    @CustomerID = @CustomerID,
-    @NodeID = @NodeID,
-    @ProduceID = @ProduceID,
-    @QuantityKg = 2.00,
-    @PaymentMethod = 'Card',
-    @NewOrderID = @NewOrderID OUTPUT,
-    @GeneratedCode = @ReceiptCode OUTPUT;
-SELECT @StockAfterOrder = AvailableKg FROM dbo.NodeInventory
-WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
-SELECT @StockBefore AS StockBeforeKg,
-       @StockAfterOrder AS StockAfterOrderKg,
-       @ReceiptCode AS TemporaryReceiptCode;
-ROLLBACK TRANSACTION;
+    BEGIN TRANSACTION;
+    EXEC dbo.sp_PlaceOrder
+        @CustomerID = @CustomerID,
+        @NodeID = @NodeID,
+        @ProduceID = @ProduceID,
+        @QuantityKg = 2.00,
+        @PaymentMethod = 'Card',
+        @NewOrderID = @NewOrderID OUTPUT,
+        @GeneratedCode = @ReceiptCode OUTPUT;
+    SELECT @StockAfterOrder = AvailableKg FROM dbo.NodeInventory
+    WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+    SELECT @StockBefore AS StockBeforeKg,
+           @StockAfterOrder AS StockAfterOrderKg,
+           @ReceiptCode AS TemporaryReceiptCode;
+    ROLLBACK TRANSACTION;
 
-SELECT AvailableKg AS StockAfterRollbackKg
-FROM dbo.NodeInventory
-WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+    SELECT AvailableKg AS StockAfterRollbackKg
+    FROM dbo.NodeInventory
+    WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    SELECT ERROR_MESSAGE() AS DemoErrorMessage;
+END CATCH;
 GO
 
 -- B. Cross below 15 Kg. The alert trigger fires, then the transaction rolls back.
@@ -56,39 +62,48 @@ WHERE ProduceName = 'Fresh Potatoes';
 SELECT @AlertStockBefore = AvailableKg FROM dbo.NodeInventory
 WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID;
 
-IF @AlertStockBefore <= 15.00
-    THROW 50030, 'The demo hub needs at least 15 Kg of potatoes to show the low-stock trigger.', 1;
+IF @AlertStockBefore IS NULL OR @AlertStockBefore <= 15.00
+BEGIN
+    PRINT 'Block B skipped: stock is missing or 15 Kg or less.';
+END
+ELSE
+BEGIN
+    BEGIN TRY
+        SET @AlertQuantityKg = @AlertStockBefore - 14.00;
+        BEGIN TRANSACTION;
+        EXEC dbo.sp_PlaceOrder
+            @CustomerID = @AlertCustomerID,
+            @NodeID = @AlertNodeID,
+            @ProduceID = @AlertProduceID,
+            @QuantityKg = @AlertQuantityKg,
+            @PaymentMethod = 'Card',
+            @NewOrderID = @AlertOrderID OUTPUT,
+            @GeneratedCode = @AlertReceiptCode OUTPUT;
+        SELECT @AlertStockAfter = AvailableKg FROM dbo.NodeInventory
+        WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID;
 
-SET @AlertQuantityKg = @AlertStockBefore - 14.00;
-BEGIN TRANSACTION;
-EXEC dbo.sp_PlaceOrder
-    @CustomerID = @AlertCustomerID,
-    @NodeID = @AlertNodeID,
-    @ProduceID = @AlertProduceID,
-    @QuantityKg = @AlertQuantityKg,
-    @PaymentMethod = 'Card',
-    @NewOrderID = @AlertOrderID OUTPUT,
-    @GeneratedCode = @AlertReceiptCode OUTPUT;
-SELECT @AlertStockAfter = AvailableKg FROM dbo.NodeInventory
-WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID;
+        SELECT @AlertStockBefore AS StockBeforeKg,
+               @AlertStockAfter AS StockAfterOrderKg,
+               @AlertReceiptCode AS TemporaryReceiptCode;
+        SELECT TOP (1) Message AS TemporaryLowStockAlert
+        FROM dbo.InventoryAlerts
+        WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID
+        ORDER BY AlertID DESC;
+        ROLLBACK TRANSACTION;
 
-SELECT @AlertStockBefore AS StockBeforeKg,
-       @AlertStockAfter AS StockAfterOrderKg,
-       @AlertReceiptCode AS TemporaryReceiptCode;
-SELECT TOP (1) Message AS TemporaryLowStockAlert
-FROM dbo.InventoryAlerts
-WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID
-ORDER BY AlertID DESC;
-ROLLBACK TRANSACTION;
-
-SELECT AvailableKg AS StockAfterRollbackKg
-FROM dbo.NodeInventory
-WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID;
+        SELECT AvailableKg AS StockAfterRollbackKg
+        FROM dbo.NodeInventory
+        WHERE NodeID = @AlertNodeID AND ProduceID = @AlertProduceID;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        SELECT ERROR_MESSAGE() AS DemoErrorMessage;
+    END CATCH;
+END;
 GO
 
 -- C. Give the hub procedure invalid hours. It should refuse the input.
-DECLARE @ManagerID INT;
-SELECT @ManagerID = UserID FROM dbo.Users WHERE Email = 'manager@mandi.com';
+DECLARE @ManagerID INT = NULL;
 
 BEGIN TRY
     BEGIN TRANSACTION;
