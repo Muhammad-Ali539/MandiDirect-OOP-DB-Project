@@ -30,7 +30,7 @@
 * **Node Pickup Verification:** Node Managers verify customer receipt codes at pickup counters to prevent duplicate redemptions.
 * **City Hubs:** Lahore pickup hubs display opening hours (7:00 AM–3:00 PM, whole week).
 * **Targeted Announcements & Support Chat:** Admins publish announcements for Farmers, Customers, or Everyone; message history is grouped by conversation. Low-stock alerts are shown in a separate notification section.
-* **Admin KPIs & Orders:** Real-time revenue, farm payout, net profit, city-node sales (`vw_KPI_Profit`, `vw_KPI_NodeSales`), order review, and cancellation.
+* **Admin KPIs & Orders:** Real-time revenue, farm payout, net profit, order statuses, pending produce approvals, open low-stock alerts, and hub sales/profit (`vw_KPI_Profit`, `vw_KPI_NodeSales`), plus order review and cancellation.
 
 ---
 

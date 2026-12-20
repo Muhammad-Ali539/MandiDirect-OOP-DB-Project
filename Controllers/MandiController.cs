@@ -53,8 +53,10 @@ namespace MandiDirect.Controllers
                 ? _db.GetNotifications()
                 : new DataTable();
             ViewBag.Notifications = notifications;
+            int unreadMessageCount = _db.GetUnreadMessageCount(userId);
+            ViewBag.UnreadMessageCount = unreadMessageCount;
             ViewBag.NotificationCount = notifications.Rows.Count
-                + _db.GetUnreadMessageCount(userId)
+                + unreadMessageCount
                 + _db.GetUnreadAnnouncementCount(userId, role);
         }
 
@@ -73,7 +75,11 @@ namespace MandiDirect.Controllers
             ViewBag.Batches = role == "Zameendar"
                 ? _db.GetSupplyBatches(userId)
                 : _db.GetSupplyBatches();
-            ViewBag.MessageCount = _db.GetUserMessages(userId, role).Rows.Count;
+            if (role == "Admin")
+            {
+                ViewBag.AdminStats = _db.GetAdminDashboardCounts();
+                ViewBag.LowStockAlerts = _db.GetNewestOpenLowStockAlerts();
+            }
 
             return View();
         }

@@ -754,7 +754,45 @@ namespace MandiDirect.Data
         public DataTable GetNodeSalesKpi()
         {
             using SqlConnection conn = OpenConn();
-            string sql = "SELECT NodeID, CityName, AreaName, TotalOrders, TotalSales FROM vw_KPI_NodeSales;";
+            string sql = @"SELECT NodeID, CityName, AreaName, TotalOrders, TotalSales,
+                                  TotalProfit, SalesPercent, SalesRank
+                           FROM dbo.vw_KPI_NodeSales
+                           ORDER BY TotalSales DESC, CityName, AreaName;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataTable GetAdminDashboardCounts()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT
+                               (SELECT COUNT(*) FROM dbo.Orders) AS TotalOrders,
+                               (SELECT COUNT(*) FROM dbo.Deliveries WHERE PickupStatus = 'ReadyForPickup') AS ReadyForPickup,
+                               (SELECT COUNT(*) FROM dbo.Deliveries WHERE PickupStatus = 'Collected') AS Completed,
+                               (SELECT COUNT(*) FROM dbo.Deliveries WHERE PickupStatus = 'Cancelled') AS Cancelled,
+                               (SELECT COUNT(*) FROM dbo.ProductRequests WHERE Status = 'Pending') AS PendingProduceApprovals,
+                               (SELECT COUNT(*) FROM dbo.InventoryAlerts WHERE IsRead = 0) AS OpenLowStockAlerts;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataTable GetNewestOpenLowStockAlerts()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT TOP (5)
+                                  a.AlertID, cn.CityName + ' - ' + cn.AreaName AS HubName,
+                                  p.ProduceName, ni.AvailableKg, a.CreatedAt
+                           FROM dbo.InventoryAlerts a
+                           JOIN dbo.CityNodes cn ON cn.NodeID = a.NodeID
+                           JOIN dbo.Produce p ON p.ProduceID = a.ProduceID
+                           JOIN dbo.NodeInventory ni
+                             ON ni.NodeID = a.NodeID AND ni.ProduceID = a.ProduceID
+                           WHERE a.IsRead = 0
+                           ORDER BY a.CreatedAt DESC, a.AlertID DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);

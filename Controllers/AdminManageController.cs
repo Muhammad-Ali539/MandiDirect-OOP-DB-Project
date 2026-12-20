@@ -37,8 +37,10 @@ namespace MandiDirect.Controllers
             DataTable notifications = _db.GetNotifications();
             ViewBag.Notifications = notifications;
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
+            int unreadMessageCount = _db.GetUnreadMessageCount(userId);
+            ViewBag.UnreadMessageCount = unreadMessageCount;
             ViewBag.NotificationCount = notifications.Rows.Count
-                + _db.GetUnreadMessageCount(userId);
+                + unreadMessageCount;
         }
 
         [HttpGet]

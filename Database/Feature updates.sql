@@ -158,15 +158,52 @@ JOIN dbo.ProducePrices pp ON oi.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
 WHERE d.PickupStatus <> 'Cancelled';
 GO
 
-ALTER VIEW dbo.vw_KPI_NodeSales AS
+CREATE OR ALTER VIEW dbo.vw_KPI_NodeSales AS
+WITH NodeOrderSales AS (
+    SELECT
+        o.NodeID,
+        COUNT(DISTINCT CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.OrderID END) AS TotalOrders,
+        SUM(CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.TotalAmount ELSE 0 END) AS TotalSales
+    FROM dbo.Orders o
+    LEFT JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+    GROUP BY o.NodeID
+),
+NodeProfit AS (
+    SELECT
+        o.NodeID,
+        SUM(oi.QuantityKg * (oi.UnitPrice - pp.FarmPricePerKg)) AS TotalProfit
+    FROM dbo.Orders o
+    JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+    JOIN dbo.OrderItems oi ON oi.OrderID = o.OrderID
+    JOIN dbo.ProducePrices pp ON pp.ProduceID = oi.ProduceID AND pp.IsCurrent = 1
+    WHERE d.PickupStatus <> 'Cancelled'
+    GROUP BY o.NodeID
+),
+HubSales AS (
+    SELECT
+        cn.NodeID,
+        cn.CityName,
+        cn.AreaName,
+        ISNULL(s.TotalOrders, 0) AS TotalOrders,
+        ISNULL(s.TotalSales, 0) AS TotalSales,
+        ISNULL(p.TotalProfit, 0) AS TotalProfit
+    FROM dbo.CityNodes cn
+    LEFT JOIN NodeOrderSales s ON s.NodeID = cn.NodeID
+    LEFT JOIN NodeProfit p ON p.NodeID = cn.NodeID
+)
 SELECT
-    cn.NodeID, cn.CityName, cn.AreaName,
-    COUNT(CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.OrderID END) AS TotalOrders,
-    ISNULL(SUM(CASE WHEN d.PickupStatus <> 'Cancelled' THEN o.TotalAmount ELSE 0 END), 0) AS TotalSales
-FROM dbo.CityNodes cn
-LEFT JOIN dbo.Orders o ON cn.NodeID = o.NodeID
-LEFT JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
-GROUP BY cn.NodeID, cn.CityName, cn.AreaName;
+    NodeID,
+    CityName,
+    AreaName,
+    TotalOrders,
+    TotalSales,
+    TotalProfit,
+    CAST(CASE
+        WHEN MAX(TotalSales) OVER () = 0 THEN 0
+        ELSE TotalSales * 100.0 / MAX(TotalSales) OVER ()
+    END AS DECIMAL(6, 2)) AS SalesPercent,
+    ROW_NUMBER() OVER (ORDER BY TotalSales DESC, CityName, AreaName) AS SalesRank
+FROM HubSales;
 GO
 
 ALTER PROCEDURE dbo.sp_RegisterUser
