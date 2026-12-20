@@ -288,7 +288,7 @@ label {
 .page-subtitle {
     margin: 4px 0 0 0;
     font-size: 13px;
-    color: #6b7280;
+    color: #4b5563;
 }
 
 /* ---------------- CARDS, GRIDS & TABLES ---------------- */
@@ -521,6 +521,11 @@ label {
 .status-expired {
     background-color: #fee2e2;
     color: #991b1b;
+}
+
+.status-ready-for-pickup {
+    background-color: #dbeafe;
+    color: #1e40af;
 }
 
 .data-table {

@@ -56,7 +56,6 @@ namespace MandiDirect.Controllers
             int unreadMessageCount = _db.GetUnreadMessageCount(userId);
             ViewBag.UnreadMessageCount = unreadMessageCount;
             ViewBag.NotificationCount = notifications.Rows.Count
-                + unreadMessageCount
                 + _db.GetUnreadAnnouncementCount(userId, role);
         }
 
@@ -75,6 +74,8 @@ namespace MandiDirect.Controllers
             ViewBag.Batches = role == "Zameendar"
                 ? _db.GetSupplyBatches(userId)
                 : _db.GetSupplyBatches();
+            if (role == "Customer")
+                ViewBag.LatestOrder = _db.GetLatestCustomerOrder(userId);
             if (role == "Admin")
             {
                 ViewBag.AdminStats = _db.GetAdminDashboardCounts();
@@ -557,7 +558,11 @@ namespace MandiDirect.Controllers
                 : 0;
             int messageCount = _db.GetUnreadMessageCount(userId);
             int announcementCount = _db.GetUnreadAnnouncementCount(userId, role);
-            return Json(new { count = alertCount + messageCount + announcementCount });
+            return Json(new
+            {
+                count = alertCount + announcementCount,
+                supportMessageCount = messageCount
+            });
         }
 
         [HttpPost]

@@ -40,7 +40,7 @@ namespace MandiDirect.Controllers
             int unreadMessageCount = _db.GetUnreadMessageCount(userId);
             ViewBag.UnreadMessageCount = unreadMessageCount;
             ViewBag.NotificationCount = notifications.Rows.Count
-                + unreadMessageCount;
+                + _db.GetUnreadAnnouncementCount(userId, "Admin");
         }
 
         [HttpGet]

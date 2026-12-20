@@ -8,6 +8,8 @@
     int alertCount = ((DataTable)(ViewBag.Notifications ?? new DataTable())).Rows.Count;
     int orderCount = ((DataTable)(ViewBag.CustomerOrders ?? new DataTable())).Rows.Count;
     int batchCount = ((DataTable)(ViewBag.Batches ?? new DataTable())).Rows.Count;
+    int unreadMessageCount = ViewBag.UnreadMessageCount ?? 0;
+    DataRow? latestOrder = ViewBag.LatestOrder as DataRow;
     var profit = ((decimal Revenue, decimal FarmCost, decimal NetProfit))ViewBag.ProfitKpi;
     DataTable adminStats = ViewBag.AdminStats as DataTable ?? new DataTable();
     DataTable nodeSales = ViewBag.NodeSales as DataTable ?? new DataTable();
@@ -19,6 +21,10 @@
     @if (userRole == "Admin")
     {
         <p class="page-subtitle">Role: Admin</p>
+    }
+    else if (userRole == "Customer")
+    {
+        <p class="page-subtitle">Role: Customer</p>
     }
     else
     {
@@ -155,17 +161,60 @@
 }
 else
 {
+    @if (userRole == "Customer")
+    {
+        <section class="panel-card">
+            <h2 class="panel-title">Latest order</h2>
+            @if (latestOrder == null)
+            {
+                <p>No orders yet</p>
+                <a href="/Mandi/Shop" class="btn-green">Shop fresh produce</a>
+            }
+            else
+            {
+                string latestStatus = latestOrder["PickupStatus"].ToString() ?? "";
+                string latestStatusLabel = latestStatus == "Collected" ? "Completed"
+                    : latestStatus == "ReadyForPickup" ? "Ready for Pickup"
+                    : latestStatus;
+                string latestStatusClass = latestStatus == "ReadyForPickup" ? "status-ready-for-pickup"
+                    : latestStatus == "Collected" ? "status-approved"
+                    : "status-cancelled";
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;align-items:center;">
+                    <div>
+                        <div class="stat-label">Order status</div>
+                        <span class="status-badge @latestStatusClass">@latestStatusLabel</span>
+                        <div class="stat-label" style="margin-top:16px;">Pickup receipt code</div>
+                        <div style="font-size:30px;font-weight:800;letter-spacing:5px;color:#14532d;">
+                            @latestOrder["ReceiptCode"]
+                        </div>
+                    </div>
+                    <div style="min-width:220px;">
+                        <p><strong>Hub:</strong> @latestOrder["CityName"] - @latestOrder["AreaName"]</p>
+                        <p><strong>Items:</strong> @latestOrder["ItemsSummary"]</p>
+                        <p><strong>Total:</strong> Rs. @Convert.ToDecimal(latestOrder["TotalAmount"]).ToString("N2")</p>
+                    </div>
+                </div>
+                <small>Present the receipt code only while the order is Ready for Pickup.</small>
+            }
+        </section>
+    }
+
     <div class="stats-grid">
         @if (userRole == "Customer")
         {
-            <div class="stat-card">
+            <a href="/Mandi/MyOrders" class="stat-card" style="display:block;color:inherit;text-decoration:none;">
                 <div class="stat-label">My Orders</div>
                 <div class="stat-value">@orderCount</div>
-            </div>
-            <div class="stat-card">
+            </a>
+            <a href="/Mandi/HubLocations" class="stat-card" style="display:block;color:inherit;text-decoration:none;">
                 <div class="stat-label">Active Hub</div>
                 <div class="stat-value" style="font-size:18px;">@cityArea</div>
-            </div>
+            </a>
+            <a href="/Mandi/Messages" class="stat-card" style="display:block;color:inherit;text-decoration:none;">
+                <div class="stat-label">Support messages</div>
+                <div class="stat-value">@unreadMessageCount</div>
+                <small>Unread in Support Centre</small>
+            </a>
         }
         else if (userRole == "Zameendar")
         {

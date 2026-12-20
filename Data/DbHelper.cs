@@ -474,6 +474,34 @@ namespace MandiDirect.Data
             return dt;
         }
 
+        public DataRow? GetLatestCustomerOrder(int customerId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT TOP (1)
+                                  o.OrderID, o.OrderDate, o.TotalAmount,
+                                  cn.CityName, cn.AreaName, d.ReceiptCode, d.PickupStatus,
+                                  STUFF((
+                                      SELECT N', ' + p2.ProduceName + N' ('
+                                          + CONVERT(NVARCHAR(30), oi2.QuantityKg) + N' Kg)'
+                                      FROM dbo.OrderItems oi2
+                                      JOIN dbo.Produce p2 ON p2.ProduceID = oi2.ProduceID
+                                      WHERE oi2.OrderID = o.OrderID
+                                      ORDER BY p2.ProduceName
+                                      FOR XML PATH(''), TYPE
+                                  ).value('.', 'NVARCHAR(MAX)'), 1, 2, N'') AS ItemsSummary
+                           FROM dbo.Orders o
+                           JOIN dbo.CityNodes cn ON cn.NodeID = o.NodeID
+                           JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+                           WHERE o.CustomerID = @CustomerID
+                           ORDER BY o.OrderDate DESC, o.OrderID DESC;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@CustomerID", SqlDbType.Int).Value = customerId;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt.Rows.Count == 0 ? null : dt.Rows[0];
+        }
+
         public void CancelOrder(int orderId, int customerId)
         {
             CancelOrderCore(orderId, customerId);

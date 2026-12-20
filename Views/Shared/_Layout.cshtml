@@ -6,6 +6,8 @@
     DataTable notifications = ViewBag.Notifications as DataTable ?? new DataTable();
     int notificationCount = ViewBag.NotificationCount ?? notifications.Rows.Count;
     int unreadMessageCount = ViewBag.UnreadMessageCount ?? 0;
+    string notificationBadgeDisplay = notificationCount > 0 ? "inline-block" : "none";
+    string supportBadgeDisplay = unreadMessageCount > 0 ? "inline-block" : "none";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -57,13 +59,13 @@
 
                     <a href="/Mandi/Messages" class="nav-item @(activePage == "Messages" ? "active" : "")">
                         Support Centre
-                        @if (unreadMessageCount > 0)
-                        {
-                            <span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;">@unreadMessageCount</span>
-                        }
+                        <span id="support-message-count"
+                              style="display:@supportBadgeDisplay;margin-left:6px;padding:1px 7px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;">@unreadMessageCount</span>
                     </a>
                     <a href="/Mandi/Notifications" class="nav-item @(activePage == "Notifications" ? "active" : "")">
-                        Notifications (<span id="notification-count">@notificationCount</span>)
+                        Notifications
+                        <span id="notification-count"
+                              style="display:@notificationBadgeDisplay;margin-left:6px;padding:1px 7px;border-radius:999px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;">@notificationCount</span>
                     </a>
                 </nav>
             </div>
@@ -99,11 +101,17 @@
                 }
 
                 const result = await response.json();
-                if (!Number.isInteger(result.count) || result.count < 0) {
+                if (!Number.isInteger(result.count) || result.count < 0
+                    || !Number.isInteger(result.supportMessageCount) || result.supportMessageCount < 0) {
                     throw new Error("The notification count response was invalid.");
                 }
 
-                document.getElementById("notification-count").textContent = result.count;
+                const notificationBadge = document.getElementById("notification-count");
+                const supportBadge = document.getElementById("support-message-count");
+                notificationBadge.textContent = result.count;
+                notificationBadge.style.display = result.count > 0 ? "inline-block" : "none";
+                supportBadge.textContent = result.supportMessageCount;
+                supportBadge.style.display = result.supportMessageCount > 0 ? "inline-block" : "none";
             } catch (error) {
                 console.error("Unable to refresh the notification count.", error);
             }
