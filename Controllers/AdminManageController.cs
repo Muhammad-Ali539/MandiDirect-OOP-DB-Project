@@ -210,16 +210,6 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
-        public IActionResult AddProduce()
-        {
-            var accessError = RequireAdmin();
-            if (accessError != null) return accessError;
-            LoadPage("ManageProduce");
-            ViewBag.Categories = _db.GetCategories();
-            return View("ProduceForm", new ProduceForm());
-        }
-
-        [HttpGet]
         public IActionResult EditProduce(int id)
         {
             var accessError = RequireAdmin();
@@ -243,31 +233,6 @@ namespace MandiDirect.Controllers
                 FarmPricePerKg = Convert.ToDecimal(produce["FarmPricePerKg"]),
                 RetailPricePerKg = Convert.ToDecimal(produce["RetailPricePerKg"])
             });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult CreateProduce(ProduceForm form)
-        {
-            var accessError = RequireAdmin();
-            if (accessError != null) return accessError;
-            if (!IsValidProduce(form))
-            {
-                TempData["Error"] = "Enter a name, category, image URL, description, and positive prices (retail must exceed farm price).";
-                return RedirectToAction("AddProduce");
-            }
-
-            try
-            {
-                _db.AddProduce(form.ProduceName, form.CategoryId, form.ImageUrl, form.Description,
-                    form.FarmPricePerKg, form.RetailPricePerKg);
-                TempData["Success"] = "Produce added successfully.";
-            }
-            catch (Exception ex)
-            {
-                TempData["Error"] = ex.Message;
-            }
-            return RedirectToAction("Produce");
         }
 
         [HttpPost]

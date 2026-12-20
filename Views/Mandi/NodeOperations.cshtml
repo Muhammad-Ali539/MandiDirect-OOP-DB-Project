@@ -2,6 +2,7 @@
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     DataTable batches = ViewBag.Batches as DataTable ?? new DataTable();
+    DataTable pendingBatches = ViewBag.PendingBatches as DataTable ?? new DataTable();
     DataTable orders = ViewBag.Orders as DataTable ?? new DataTable();
     DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
     string search = ViewBag.Search as string ?? "";
@@ -43,7 +44,32 @@
 
     <div class="panel-card">
         <h2 class="panel-title">Approve Incoming Farmer Batch</h2>
-        <p>Select a pending batch from the table below. Only batches sent to your hub can be approved.</p>
+        <form method="post" action="/Mandi/ApproveBatch">
+            @Html.AntiForgeryToken()
+            <div class="form-group">
+                <label for="batchId">Pending batch for your hub</label>
+                <select id="batchId" name="batchId" class="input-control" required
+                        disabled="@(pendingBatches.Rows.Count == 0)">
+                    @if (pendingBatches.Rows.Count == 0)
+                    {
+                        <option value="">No pending batches for your hub</option>
+                    }
+                    else
+                    {
+                        <option value="">Select a pending batch</option>
+                        @foreach (DataRow batch in pendingBatches.Rows)
+                        {
+                            <option value="@batch["BatchID"]">
+                                #@batch["BatchID"] - @batch["ProduceName"] (@batch["SuppliedKg"] Kg)
+                            </option>
+                        }
+                    }
+                </select>
+            </div>
+            <button type="submit" class="btn-primary" disabled="@(pendingBatches.Rows.Count == 0)">
+                Approve &amp; Add to Hub Stock
+            </button>
+        </form>
     </div>
 </div>
 
@@ -60,13 +86,13 @@
             <thead>
                 <tr>
                     <th>Batch #</th><th>Farmer</th><th>Hub</th><th>Produce</th>
-                    <th>Weight</th><th>Expiry</th><th>Status</th><th>Action</th>
+                    <th>Weight</th><th>Expiry</th><th>Status</th>
                 </tr>
             </thead>
             <tbody>
                 @if (batches.Rows.Count == 0)
                 {
-                    <tr><td colspan="8" class="empty-state-cell">No batches found for your hub.</td></tr>
+                    <tr><td colspan="7" class="empty-state-cell">No batches found for your hub.</td></tr>
                 }
                 else
                 {
@@ -84,21 +110,6 @@
                             <td>@batch["SuppliedKg"] Kg</td>
                             <td>@Convert.ToDateTime(batch["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
                             <td><span class="status-badge @batchStatusClass">@batchStatus</span></td>
-                            <td>
-                                @if (batchStatus == "Pending")
-                                {
-                                    <form method="post" action="/Mandi/ApproveBatch"
-                                          onsubmit="return confirm('Approve this batch and add its weight to your hub stock?');">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="batchId" value="@batch["BatchID"]" />
-                                        <button type="submit" class="btn-primary">Approve</button>
-                                    </form>
-                                }
-                                else
-                                {
-                                    <span>—</span>
-                                }
-                            </td>
                         </tr>
                     }
                 }

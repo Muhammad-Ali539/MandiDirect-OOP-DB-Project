@@ -473,6 +473,7 @@ namespace MandiDirect.Controllers
             DataTable batches = _db.SearchManagerBatches(managerId, batchSearch, currentBatchPage);
             ViewBag.Orders = orders;
             ViewBag.Batches = batches;
+            ViewBag.PendingBatches = _db.GetPendingManagerBatches(managerId);
             ViewBag.CityNodes = _db.GetManagerHub(managerId);
             ViewBag.Search = search ?? "";
             ViewBag.Status = currentStatus;

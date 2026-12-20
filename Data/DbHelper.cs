@@ -680,6 +680,12 @@ namespace MandiDirect.Data
                 new SqlParameter("@ManagerID", SqlDbType.Int) { Value = managerId });
         }
 
+        public DataTable GetPendingManagerBatches(int managerId)
+        {
+            return ExecuteStoredProcedureTable("dbo.sp_GetPendingManagerBatches",
+                new SqlParameter("@ManagerID", SqlDbType.Int) { Value = managerId });
+        }
+
         public int AddSupplyBatchForAllHubs(int zameendarId, int produceId, decimal suppliedKg,
             DateTime harvestDate, DateTime expiryDate)
         {
@@ -1018,25 +1024,6 @@ namespace MandiDirect.Data
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
-        }
-
-        public void AddProduce(string produceName, int categoryId, string imageUrl, string description,
-            decimal farmPrice, decimal retailPrice)
-        {
-            using SqlConnection conn = OpenConn();
-            using SqlCommand cmd = new SqlCommand("dbo.sp_AddProduce", conn);
-            cmd.CommandType = CommandType.StoredProcedure;
-            cmd.Parameters.Add("@ProduceName", SqlDbType.NVarChar, 80).Value = produceName.Trim();
-            cmd.Parameters.Add("@CategoryID", SqlDbType.Int).Value = categoryId;
-            cmd.Parameters.Add("@ImageUrl", SqlDbType.NVarChar, 300).Value = imageUrl.Trim();
-            cmd.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = description.Trim();
-            cmd.Parameters.Add("@FarmPricePerKg", SqlDbType.Decimal).Value = farmPrice;
-            cmd.Parameters.Add("@RetailPricePerKg", SqlDbType.Decimal).Value = retailPrice;
-            cmd.Parameters["@FarmPricePerKg"].Precision = 10;
-            cmd.Parameters["@FarmPricePerKg"].Scale = 2;
-            cmd.Parameters["@RetailPricePerKg"].Precision = 10;
-            cmd.Parameters["@RetailPricePerKg"].Scale = 2;
-            cmd.ExecuteNonQuery();
         }
 
         public void UpdateProduce(int produceId, string produceName, int categoryId, string imageUrl,

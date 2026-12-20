@@ -974,6 +974,29 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_GetPendingManagerBatches
+    @ManagerID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT sb.BatchID, cn.CityName, cn.AreaName, p.ProduceName,
+           sb.SuppliedKg, sb.HarvestDate, sb.ExpiryDate
+    FROM dbo.SupplyBatches sb
+    JOIN dbo.CityNodes cn ON cn.NodeID = sb.NodeID
+    JOIN dbo.Users manager
+      ON manager.UserID = cn.ManagerID
+     AND manager.Role = 'NodeManager'
+     AND manager.IsActive = 1
+    JOIN dbo.Produce p ON p.ProduceID = sb.ProduceID
+    WHERE cn.ManagerID = @ManagerID
+      AND cn.IsActive = 1
+      AND sb.Status = 'Pending'
+      AND sb.IsActive = 1
+    ORDER BY sb.BatchID;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_SearchFarmerBatches
     @FarmerID INT,
     @SearchTerm NVARCHAR(120) = NULL,
