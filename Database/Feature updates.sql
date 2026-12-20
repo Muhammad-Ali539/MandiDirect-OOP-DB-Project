@@ -1000,3 +1000,336 @@ BEGIN
     END;
 END;
 GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddDemoOrder
+    @CustomerID INT,
+    @NodeID INT,
+    @ProduceID INT,
+    @QuantityKg DECIMAL(10, 2),
+    @ReceiptCode NVARCHAR(10),
+    @PickupStatus NVARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @QuantityKg <= 0
+       OR NULLIF(LTRIM(RTRIM(@ReceiptCode)), '') IS NULL
+       OR @PickupStatus IS NULL
+       OR @PickupStatus NOT IN ('ReadyForPickup', 'Collected', 'Cancelled')
+    BEGIN
+        RAISERROR('Enter valid demo order details.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (SELECT 1 FROM dbo.Deliveries WHERE ReceiptCode = @ReceiptCode)
+        RETURN;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF EXISTS (
+            SELECT 1 FROM dbo.Deliveries WITH (UPDLOCK, HOLDLOCK)
+            WHERE ReceiptCode = @ReceiptCode
+        )
+        BEGIN
+            COMMIT TRANSACTION;
+            RETURN;
+        END;
+
+        DECLARE @Stock DECIMAL(10, 2);
+        DECLARE @Price DECIMAL(10, 2);
+        DECLARE @OrderID INT;
+
+        SELECT @Stock = AvailableKg
+        FROM dbo.NodeInventory WITH (UPDLOCK, HOLDLOCK)
+        WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+
+        IF @Stock IS NULL OR @Stock < @QuantityKg
+            RAISERROR('Demo order needs more stock at its hub.', 16, 1);
+
+        SELECT @Price = RetailPricePerKg
+        FROM dbo.ProducePrices
+        WHERE ProduceID = @ProduceID AND IsCurrent = 1;
+
+        IF @Price IS NULL
+            RAISERROR('Demo order produce needs a current price.', 16, 1);
+
+        INSERT INTO dbo.Orders (CustomerID, NodeID, TotalAmount)
+        VALUES (@CustomerID, @NodeID, @Price * @QuantityKg);
+        SET @OrderID = CONVERT(INT, SCOPE_IDENTITY());
+
+        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice)
+        VALUES (@OrderID, @ProduceID, @QuantityKg, @Price);
+
+        INSERT INTO dbo.Payments (OrderID, AmountPaid, PaymentMethod)
+        VALUES (@OrderID, @Price * @QuantityKg, 'Card');
+
+        INSERT INTO dbo.Deliveries (OrderID, ReceiptCode, PickupStatus)
+        VALUES (@OrderID, @ReceiptCode, 'ReadyForPickup');
+
+        IF @PickupStatus = 'Collected'
+            EXEC dbo.sp_VerifyReceipt @ReceiptCode = @ReceiptCode, @NodeID = @NodeID;
+        ELSE IF @PickupStatus = 'Cancelled'
+        BEGIN
+            UPDATE dbo.NodeInventory
+            SET AvailableKg = AvailableKg + @QuantityKg
+            WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+
+            UPDATE dbo.Deliveries
+            SET PickupStatus = 'Cancelled', CollectedAt = NULL
+            WHERE OrderID = @OrderID;
+        END;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SeedDemoData
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+DECLARE @DemoCustomerID INT;
+DECLARE @DemoFarmerID INT;
+DECLARE @DemoAdminID INT;
+DECLARE @ModelTownNodeID INT;
+DECLARE @JoharTownNodeID INT;
+DECLARE @FaisalTownNodeID INT;
+DECLARE @PotatoesID INT;
+DECLARE @SpinachID INT;
+DECLARE @RootCategoryID INT;
+DECLARE @LeafyCategoryID INT;
+DECLARE @FruitCategoryID INT;
+
+SELECT @DemoCustomerID = UserID
+FROM dbo.Users
+WHERE Email = 'ali@mandi.com' AND Role = 'Customer' AND IsActive = 1;
+SELECT @DemoFarmerID = UserID
+FROM dbo.Users
+WHERE Email = 'farmer@mandi.com' AND Role = 'Zameendar' AND IsActive = 1;
+SELECT @DemoAdminID = UserID
+FROM dbo.Users
+WHERE Email = 'admin@mandi.com' AND Role = 'Admin' AND IsActive = 1;
+SELECT @ModelTownNodeID = NodeID
+FROM dbo.CityNodes
+WHERE CityName = 'Lahore' AND AreaName = 'Model Town Hub' AND IsActive = 1;
+SELECT @JoharTownNodeID = NodeID
+FROM dbo.CityNodes
+WHERE CityName = 'Lahore' AND AreaName = 'Johar Town Hub' AND IsActive = 1;
+SELECT @FaisalTownNodeID = NodeID
+FROM dbo.CityNodes
+WHERE CityName = 'Lahore' AND AreaName = 'Faisal Town' AND IsActive = 1;
+SELECT @PotatoesID = ProduceID FROM dbo.Produce WHERE ProduceName = 'Fresh Potatoes' AND IsActive = 1;
+SELECT @SpinachID = ProduceID FROM dbo.Produce WHERE ProduceName = 'Organic Spinach' AND IsActive = 1;
+SELECT @RootCategoryID = CategoryID FROM dbo.Categories WHERE CategoryName = 'Root Vegetables';
+SELECT @LeafyCategoryID = CategoryID FROM dbo.Categories WHERE CategoryName = 'Leafy Vegetables';
+SELECT @FruitCategoryID = CategoryID FROM dbo.Categories WHERE CategoryName = 'Seasonal Fruits';
+
+IF @DemoCustomerID IS NULL OR @DemoFarmerID IS NULL OR @DemoAdminID IS NULL
+   OR @ModelTownNodeID IS NULL OR @JoharTownNodeID IS NULL OR @FaisalTownNodeID IS NULL
+   OR @PotatoesID IS NULL OR @SpinachID IS NULL
+   OR @RootCategoryID IS NULL OR @LeafyCategoryID IS NULL OR @FruitCategoryID IS NULL
+BEGIN
+    THROW 50010, 'Demo seeds need the original demo accounts, three Lahore hubs, produce, and categories.', 1;
+END;
+
+DECLARE @DemoStockSeeds TABLE (
+    NodeID INT NOT NULL,
+    ProduceID INT NOT NULL,
+    SuppliedKg DECIMAL(10, 2) NOT NULL,
+    IsProcessed BIT NOT NULL DEFAULT 0
+);
+INSERT INTO @DemoStockSeeds (NodeID, ProduceID, SuppliedKg) VALUES
+    (@ModelTownNodeID, @PotatoesID, 12.00),
+    (@JoharTownNodeID, @PotatoesID, 12.00),
+    (@FaisalTownNodeID, @PotatoesID, 12.00);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.NodeInventory
+    WHERE NodeID = @ModelTownNodeID AND ProduceID = @SpinachID AND AvailableKg >= 4
+)
+    INSERT INTO @DemoStockSeeds (NodeID, ProduceID, SuppliedKg)
+    VALUES (@ModelTownNodeID, @SpinachID, 8.00);
+
+DECLARE @StockNodeID INT;
+DECLARE @StockProduceID INT;
+DECLARE @StockKg DECIMAL(10, 2);
+DECLARE @StockBatchID INT;
+DECLARE @StockBatchStatus NVARCHAR(20);
+DECLARE @StockHarvestDate DATE = '2026-01-01';
+DECLARE @StockExpiryDate DATE = '2099-12-31';
+
+WHILE EXISTS (SELECT 1 FROM @DemoStockSeeds WHERE IsProcessed = 0)
+BEGIN
+    SELECT TOP (1)
+        @StockNodeID = NodeID,
+        @StockProduceID = ProduceID,
+        @StockKg = SuppliedKg
+    FROM @DemoStockSeeds
+    WHERE IsProcessed = 0
+    ORDER BY NodeID, ProduceID;
+
+    SET @StockBatchID = NULL;
+    SET @StockBatchStatus = NULL;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.SupplyBatches
+            WHERE ZameendarID = @DemoFarmerID
+              AND NodeID = @StockNodeID
+              AND ProduceID = @StockProduceID
+              AND SuppliedKg = @StockKg
+              AND HarvestDate = @StockHarvestDate
+              AND ExpiryDate = @StockExpiryDate
+        )
+        BEGIN
+            INSERT INTO dbo.SupplyBatches
+                (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
+            VALUES
+                (@DemoFarmerID, @StockNodeID, @StockProduceID, @StockKg,
+                 @StockHarvestDate, @StockExpiryDate, 'Pending');
+        END;
+
+        SELECT TOP (1)
+            @StockBatchID = BatchID,
+            @StockBatchStatus = Status
+        FROM dbo.SupplyBatches
+        WHERE ZameendarID = @DemoFarmerID
+          AND NodeID = @StockNodeID
+          AND ProduceID = @StockProduceID
+          AND SuppliedKg = @StockKg
+          AND HarvestDate = @StockHarvestDate
+          AND ExpiryDate = @StockExpiryDate
+        ORDER BY BatchID;
+
+        IF @StockBatchStatus = 'Pending'
+            EXEC dbo.sp_ApproveBatch @BatchID = @StockBatchID;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+
+    UPDATE @DemoStockSeeds
+    SET IsProcessed = 1
+    WHERE NodeID = @StockNodeID AND ProduceID = @StockProduceID;
+END;
+
+DECLARE @DemoOrders TABLE (
+    ReceiptCode NVARCHAR(10) NOT NULL,
+    NodeID INT NOT NULL,
+    ProduceID INT NOT NULL,
+    QuantityKg DECIMAL(10, 2) NOT NULL,
+    PickupStatus NVARCHAR(20) NOT NULL,
+    IsProcessed BIT NOT NULL DEFAULT 0
+);
+INSERT INTO @DemoOrders (ReceiptCode, NodeID, ProduceID, QuantityKg, PickupStatus) VALUES
+    ('MDMO001', @ModelTownNodeID, @SpinachID, 4.00, 'ReadyForPickup'),
+    ('MDMO002', @ModelTownNodeID, @PotatoesID, 3.00, 'Collected'),
+    ('MDMO003', @ModelTownNodeID, @PotatoesID, 2.00, 'Cancelled'),
+    ('MDMO004', @JoharTownNodeID, @PotatoesID, 4.00, 'ReadyForPickup'),
+    ('MDMO005', @JoharTownNodeID, @PotatoesID, 3.00, 'Collected'),
+    ('MDMO006', @JoharTownNodeID, @PotatoesID, 2.00, 'Cancelled'),
+    ('MDMO007', @FaisalTownNodeID, @PotatoesID, 4.00, 'ReadyForPickup'),
+    ('MDMO008', @FaisalTownNodeID, @PotatoesID, 3.00, 'Collected'),
+    ('MDMO009', @FaisalTownNodeID, @PotatoesID, 2.00, 'Cancelled');
+
+DECLARE @OrderReceiptCode NVARCHAR(10);
+DECLARE @OrderNodeID INT;
+DECLARE @OrderProduceID INT;
+DECLARE @OrderQuantityKg DECIMAL(10, 2);
+DECLARE @OrderStatus NVARCHAR(20);
+
+WHILE EXISTS (SELECT 1 FROM @DemoOrders WHERE IsProcessed = 0)
+BEGIN
+    SELECT TOP (1)
+        @OrderReceiptCode = ReceiptCode,
+        @OrderNodeID = NodeID,
+        @OrderProduceID = ProduceID,
+        @OrderQuantityKg = QuantityKg,
+        @OrderStatus = PickupStatus
+    FROM @DemoOrders
+    WHERE IsProcessed = 0
+    ORDER BY ReceiptCode;
+
+    EXEC dbo.sp_AddDemoOrder
+        @CustomerID = @DemoCustomerID,
+        @NodeID = @OrderNodeID,
+        @ProduceID = @OrderProduceID,
+        @QuantityKg = @OrderQuantityKg,
+        @ReceiptCode = @OrderReceiptCode,
+        @PickupStatus = @OrderStatus;
+
+    UPDATE @DemoOrders
+    SET IsProcessed = 1
+    WHERE ReceiptCode = @OrderReceiptCode;
+END;
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.ProductRequests
+    WHERE FarmerID = @DemoFarmerID AND ProduceName = 'Ruby Pomegranate'
+)
+    INSERT INTO dbo.ProductRequests
+        (FarmerID, ProduceName, CategoryID, ImageUrl, Description, FarmPricePerKg, RetailPricePerKg)
+    VALUES
+        (@DemoFarmerID, 'Ruby Pomegranate', @FruitCategoryID, '/images/Pomegranate.jpg',
+         'Demo seasonal fruit request.', 75.00, 110.00);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.ProductRequests
+    WHERE FarmerID = @DemoFarmerID AND ProduceName = 'Fresh Mint'
+)
+    INSERT INTO dbo.ProductRequests
+        (FarmerID, ProduceName, CategoryID, ImageUrl, Description, FarmPricePerKg, RetailPricePerKg)
+    VALUES
+        (@DemoFarmerID, 'Fresh Mint', @LeafyCategoryID, '/images/auth-bg.png',
+         'Demo leafy herb request.', 20.00, 35.00);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.ProductRequests
+    WHERE FarmerID = @DemoFarmerID AND ProduceName = 'Sweet Corn'
+)
+    INSERT INTO dbo.ProductRequests
+        (FarmerID, ProduceName, CategoryID, ImageUrl, Description, FarmPricePerKg, RetailPricePerKg)
+    VALUES
+        (@DemoFarmerID, 'Sweet Corn', @RootCategoryID, '/images/auth-bg.png',
+         'Demo seasonal vegetable request.', 45.00, 70.00);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.Announcements WHERE Title = 'Demo: Seasonal produce update'
+)
+    INSERT INTO dbo.Announcements (Title, MessageText, Audience, CreatedBy)
+    VALUES ('Demo: Seasonal produce update',
+            'Farmers can submit new seasonal produce for Admin review.',
+            'Farmers', @DemoAdminID);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.Announcements WHERE Title = 'Demo: Hub pickup reminder'
+)
+    INSERT INTO dbo.Announcements (Title, MessageText, Audience, CreatedBy)
+    VALUES ('Demo: Hub pickup reminder',
+            'Customers should bring their receipt code when collecting an order.',
+            'Customers', @DemoAdminID);
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.InventoryAlerts
+    WHERE Message = 'Demo low-stock alert: Organic Spinach at Model Town Hub is below 15 Kg.'
+)
+AND NOT EXISTS (SELECT 1 FROM dbo.InventoryAlerts WHERE IsRead = 0)
+    INSERT INTO dbo.InventoryAlerts (NodeID, ProduceID, Message, IsRead)
+    VALUES (@ModelTownNodeID, @SpinachID,
+            'Demo low-stock alert: Organic Spinach at Model Town Hub is below 15 Kg.', 0);
+END;
+GO
+
+EXEC dbo.sp_SeedDemoData;
+GO
