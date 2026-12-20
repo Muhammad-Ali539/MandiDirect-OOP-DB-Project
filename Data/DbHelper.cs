@@ -68,7 +68,7 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea, Password
-                           FROM Users WHERE Email = @Email;";
+                           FROM Users WHERE Email = @Email AND IsActive = 1;";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
@@ -120,14 +120,12 @@ namespace MandiDirect.Data
         public void UpdateProfile(int userId, string fullName, string phone, string cityArea)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"UPDATE Users
-                           SET FullName = @FullName, Phone = @Phone, CityArea = @CityArea
-                           WHERE UserID = @UserID;";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@UserID", userId);
-            cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
-            cmd.Parameters.AddWithValue("@Phone", phone.Trim());
-            cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
+            using SqlCommand cmd = new SqlCommand("dbo.sp_UpdateUserProfile", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
+            cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
+            cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
             cmd.ExecuteNonQuery();
         }
 
@@ -174,7 +172,7 @@ namespace MandiDirect.Data
                            JOIN Produce p ON ni.ProduceID = p.ProduceID
                            JOIN Categories c ON p.CategoryID = c.CategoryID
                            JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
-                           WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0";
+                           WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0 AND p.IsActive = 1";
 
             if (categoryId > 0) sql += " AND p.CategoryID = @CategoryID";
 
@@ -198,6 +196,7 @@ namespace MandiDirect.Data
                            JOIN Categories c ON p.CategoryID = c.CategoryID
                            JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
                            WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0
+                             AND p.IsActive = 1
                              AND (p.ProduceName LIKE @Kw OR c.CategoryName LIKE @Kw);";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
@@ -223,7 +222,7 @@ namespace MandiDirect.Data
         public DataTable GetProduceItems()
         {
             using SqlConnection conn = OpenConn();
-            string sql = "SELECT ProduceID, ProduceName FROM Produce ORDER BY ProduceName;";
+            string sql = "SELECT ProduceID, ProduceName FROM Produce WHERE IsActive = 1 ORDER BY ProduceName;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);
@@ -237,7 +236,7 @@ namespace MandiDirect.Data
                                   CONVERT(VARCHAR(5), OpenTime, 108) AS OpenTime,
                                   CONVERT(VARCHAR(5), CloseTime, 108) AS CloseTime,
                                   DaysOpen
-                           FROM CityNodes ORDER BY NodeID;";
+                           FROM CityNodes WHERE IsActive = 1 ORDER BY NodeID;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
             da.Fill(dt);
@@ -286,121 +285,32 @@ namespace MandiDirect.Data
             string description, decimal farmPricePerKg, decimal retailPricePerKg)
         {
             using SqlConnection conn = OpenConn();
-            using SqlTransaction transaction = conn.BeginTransaction();
-            try
-            {
-                using SqlCommand countCmd = new SqlCommand(
-                    "SELECT COUNT(*) FROM ProductRequests WITH (UPDLOCK, HOLDLOCK) WHERE FarmerID = @FarmerID AND Status = 'Pending';",
-                    conn, transaction);
-                countCmd.Parameters.AddWithValue("@FarmerID", farmerId);
-                if (Convert.ToInt32(countCmd.ExecuteScalar()) >= 5)
-                    throw new InvalidOperationException("You can have up to 5 pending produce requests at a time.");
-
-                string sql = @"INSERT INTO ProductRequests
-                                   (FarmerID, ProduceName, CategoryID, ImageUrl, Description, FarmPricePerKg, RetailPricePerKg)
-                               VALUES
-                                   (@FarmerID, @ProduceName, @CategoryID, @ImageUrl, @Description, @FarmPricePerKg, @RetailPricePerKg);";
-                using SqlCommand cmd = new SqlCommand(sql, conn, transaction);
-                cmd.Parameters.AddWithValue("@FarmerID", farmerId);
-                cmd.Parameters.AddWithValue("@ProduceName", produceName.Trim());
-                cmd.Parameters.AddWithValue("@CategoryID", categoryId);
-                cmd.Parameters.AddWithValue("@ImageUrl", imageUrl.Trim());
-                cmd.Parameters.AddWithValue("@Description", description.Trim());
-                cmd.Parameters.AddWithValue("@FarmPricePerKg", farmPricePerKg);
-                cmd.Parameters.AddWithValue("@RetailPricePerKg", retailPricePerKg);
-                cmd.ExecuteNonQuery();
-                transaction.Commit();
-            }
-            catch
-            {
-                transaction.Rollback();
-                throw;
-            }
+            using SqlCommand cmd = new SqlCommand("dbo.sp_SubmitProductRequest", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@FarmerID", SqlDbType.Int).Value = farmerId;
+            cmd.Parameters.Add("@ProduceName", SqlDbType.NVarChar, 80).Value = produceName.Trim();
+            cmd.Parameters.Add("@CategoryID", SqlDbType.Int).Value = categoryId;
+            cmd.Parameters.Add("@ImageUrl", SqlDbType.NVarChar, 300).Value = imageUrl.Trim();
+            cmd.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = description.Trim();
+            cmd.Parameters.Add("@FarmPricePerKg", SqlDbType.Decimal).Value = farmPricePerKg;
+            cmd.Parameters.Add("@RetailPricePerKg", SqlDbType.Decimal).Value = retailPricePerKg;
+            cmd.Parameters["@FarmPricePerKg"].Precision = 10;
+            cmd.Parameters["@FarmPricePerKg"].Scale = 2;
+            cmd.Parameters["@RetailPricePerKg"].Precision = 10;
+            cmd.Parameters["@RetailPricePerKg"].Scale = 2;
+            cmd.ExecuteNonQuery();
         }
 
         public void ReviewProductRequest(int requestId, int adminId, bool approve, string adminNote)
         {
             using SqlConnection conn = OpenConn();
-            using SqlTransaction transaction = conn.BeginTransaction();
-            try
-            {
-                string requestSql = @"SELECT ProduceName, CategoryID, ImageUrl, Description,
-                                             FarmPricePerKg, RetailPricePerKg
-                                      FROM ProductRequests WITH (UPDLOCK, HOLDLOCK)
-                                      WHERE RequestID = @RequestID AND Status = 'Pending';";
-                string produceName;
-                int categoryId;
-                string imageUrl;
-                string description;
-                decimal farmPrice;
-                decimal retailPrice;
-                using (SqlCommand requestCmd = new SqlCommand(requestSql, conn, transaction))
-                {
-                    requestCmd.Parameters.AddWithValue("@RequestID", requestId);
-                    using SqlDataReader reader = requestCmd.ExecuteReader();
-                    if (!reader.Read())
-                        throw new InvalidOperationException("Pending produce request was not found.");
-                    produceName = reader["ProduceName"].ToString() ?? "";
-                    categoryId = Convert.ToInt32(reader["CategoryID"]);
-                    imageUrl = reader["ImageUrl"].ToString() ?? "";
-                    description = reader["Description"].ToString() ?? "";
-                    farmPrice = Convert.ToDecimal(reader["FarmPricePerKg"]);
-                    retailPrice = Convert.ToDecimal(reader["RetailPricePerKg"]);
-                }
-
-                if (approve)
-                {
-                    using SqlCommand duplicateCmd = new SqlCommand(
-                        "SELECT COUNT(*) FROM Produce WHERE LOWER(ProduceName) = LOWER(@ProduceName);", conn, transaction);
-                    duplicateCmd.Parameters.AddWithValue("@ProduceName", produceName);
-                    if (Convert.ToInt32(duplicateCmd.ExecuteScalar()) > 0)
-                        throw new InvalidOperationException("A produce item with this name already exists.");
-
-                    string insertProduceSql = @"INSERT INTO Produce (CategoryID, ProduceName, Unit, ImageUrl, Description)
-                                                VALUES (@CategoryID, @ProduceName, 'Kg', @ImageUrl, @Description);
-                                                SELECT CAST(SCOPE_IDENTITY() AS INT);";
-                    int produceId;
-                    using (SqlCommand insertProduce = new SqlCommand(insertProduceSql, conn, transaction))
-                    {
-                        insertProduce.Parameters.AddWithValue("@CategoryID", categoryId);
-                        insertProduce.Parameters.AddWithValue("@ProduceName", produceName);
-                        insertProduce.Parameters.AddWithValue("@ImageUrl", imageUrl);
-                        insertProduce.Parameters.AddWithValue("@Description", description);
-                        produceId = Convert.ToInt32(insertProduce.ExecuteScalar());
-                    }
-
-                    using (SqlCommand priceCmd = new SqlCommand(
-                        @"INSERT INTO ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurrent)
-                          VALUES (@ProduceID, @FarmPrice, @RetailPrice, 1);
-                          INSERT INTO NodeInventory (NodeID, ProduceID, AvailableKg)
-                          SELECT NodeID, @ProduceID, 0 FROM CityNodes;", conn, transaction))
-                    {
-                        priceCmd.Parameters.AddWithValue("@ProduceID", produceId);
-                        priceCmd.Parameters.AddWithValue("@FarmPrice", farmPrice);
-                        priceCmd.Parameters.AddWithValue("@RetailPrice", retailPrice);
-                        priceCmd.ExecuteNonQuery();
-                    }
-                }
-
-                using SqlCommand reviewCmd = new SqlCommand(
-                    @"UPDATE ProductRequests
-                      SET Status = @Status, AdminNote = @AdminNote,
-                          ReviewedBy = @AdminID, ReviewedAt = GETDATE()
-                      WHERE RequestID = @RequestID AND Status = 'Pending';", conn, transaction);
-                reviewCmd.Parameters.AddWithValue("@Status", approve ? "Approved" : "Rejected");
-                reviewCmd.Parameters.AddWithValue("@AdminNote", adminNote.Trim());
-                reviewCmd.Parameters.AddWithValue("@AdminID", adminId);
-                reviewCmd.Parameters.AddWithValue("@RequestID", requestId);
-                if (reviewCmd.ExecuteNonQuery() != 1)
-                    throw new InvalidOperationException("The request has already been reviewed.");
-
-                transaction.Commit();
-            }
-            catch
-            {
-                transaction.Rollback();
-                throw;
-            }
+            using SqlCommand cmd = new SqlCommand("dbo.sp_ReviewProductRequest", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@RequestID", SqlDbType.Int).Value = requestId;
+            cmd.Parameters.Add("@AdminID", SqlDbType.Int).Value = adminId;
+            cmd.Parameters.Add("@Approve", SqlDbType.Bit).Value = approve;
+            cmd.Parameters.Add("@AdminNote", SqlDbType.NVarChar, 300).Value = adminNote.Trim();
+            cmd.ExecuteNonQuery();
         }
 
         public DataTable GetAnnouncements(string role)
@@ -476,12 +386,12 @@ namespace MandiDirect.Data
         public void CreateAnnouncement(int adminId, string title, string messageText, string audience)
         {
             using SqlConnection conn = OpenConn();
-            using SqlCommand cmd = new SqlCommand(
-                "INSERT INTO Announcements (Title, MessageText, Audience, CreatedBy) VALUES (@Title, @MessageText, @Audience, @CreatedBy);", conn);
-            cmd.Parameters.AddWithValue("@Title", title.Trim());
-            cmd.Parameters.AddWithValue("@MessageText", messageText.Trim());
-            cmd.Parameters.AddWithValue("@Audience", audience);
-            cmd.Parameters.AddWithValue("@CreatedBy", adminId);
+            using SqlCommand cmd = new SqlCommand("dbo.sp_CreateAnnouncement", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@Title", SqlDbType.NVarChar, 100).Value = title.Trim();
+            cmd.Parameters.Add("@MessageText", SqlDbType.NVarChar, 1000).Value = messageText.Trim();
+            cmd.Parameters.Add("@Audience", SqlDbType.NVarChar, 20).Value = audience;
+            cmd.Parameters.Add("@CreatedBy", SqlDbType.Int).Value = adminId;
             cmd.ExecuteNonQuery();
         }
 
@@ -656,15 +566,16 @@ namespace MandiDirect.Data
         public void AddSupplyBatch(int zameendarId, int nodeId, int produceId, decimal suppliedKg, DateTime harvestDate, DateTime expiryDate)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"INSERT INTO SupplyBatches (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
-                           VALUES (@ZameendarID, @NodeID, @ProduceID, @SuppliedKg, @HarvestDate, @ExpiryDate, 'Pending');";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@ZameendarID", zameendarId);
-            cmd.Parameters.AddWithValue("@NodeID", nodeId);
-            cmd.Parameters.AddWithValue("@ProduceID", produceId);
-            cmd.Parameters.AddWithValue("@SuppliedKg", suppliedKg);
-            cmd.Parameters.AddWithValue("@HarvestDate", harvestDate.Date);
-            cmd.Parameters.AddWithValue("@ExpiryDate", expiryDate.Date);
+            using SqlCommand cmd = new SqlCommand("dbo.sp_AddSupplyBatch", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ZameendarID", SqlDbType.Int).Value = zameendarId;
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            cmd.Parameters.Add("@SuppliedKg", SqlDbType.Decimal).Value = suppliedKg;
+            cmd.Parameters["@SuppliedKg"].Precision = 10;
+            cmd.Parameters["@SuppliedKg"].Scale = 2;
+            cmd.Parameters.Add("@HarvestDate", SqlDbType.Date).Value = harvestDate.Date;
+            cmd.Parameters.Add("@ExpiryDate", SqlDbType.Date).Value = expiryDate.Date;
             cmd.ExecuteNonQuery();
         }
 
@@ -848,6 +759,296 @@ namespace MandiDirect.Data
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
+        }
+
+        public DataTable GetManagedHubs()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT cn.NodeID, cn.CityName, cn.AreaName,
+                                  CONVERT(VARCHAR(5), cn.OpenTime, 108) AS OpenTime,
+                                  CONVERT(VARCHAR(5), cn.CloseTime, 108) AS CloseTime,
+                                  cn.DaysOpen, u.FullName AS ManagerName, cn.IsActive
+                           FROM dbo.CityNodes cn
+                           JOIN dbo.Users u ON cn.ManagerID = u.UserID
+                           ORDER BY cn.CityName, cn.AreaName;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataRow? GetManagedHub(int nodeId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT NodeID, CityName, AreaName, ManagerID,
+                                  CONVERT(VARCHAR(5), OpenTime, 108) AS OpenTime,
+                                  CONVERT(VARCHAR(5), CloseTime, 108) AS CloseTime, DaysOpen
+                           FROM dbo.CityNodes WHERE NodeID = @NodeID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt.Rows.Count == 0 ? null : dt.Rows[0];
+        }
+
+        public DataTable GetAvailableNodeManagers(int? nodeId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT u.UserID, u.FullName
+                           FROM dbo.Users u
+                           WHERE u.Role = 'NodeManager' AND u.IsActive = 1
+                             AND (
+                                 (@NodeID IS NOT NULL AND u.UserID = (
+                                     SELECT ManagerID FROM dbo.CityNodes WHERE NodeID = @NodeID
+                                 ))
+                                 OR NOT EXISTS (
+                                     SELECT 1 FROM dbo.CityNodes assigned
+                                     WHERE assigned.ManagerID = u.UserID AND assigned.IsActive = 1
+                                 )
+                             )
+                           ORDER BY u.FullName;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId.HasValue
+                ? (object)nodeId.Value
+                : DBNull.Value;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public void AddHub(string cityName, string areaName, int managerId,
+            TimeSpan openTime, TimeSpan closeTime, string daysOpen)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_AddHub", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@CityName", SqlDbType.NVarChar, 50).Value = cityName.Trim();
+            cmd.Parameters.Add("@AreaName", SqlDbType.NVarChar, 80).Value = areaName.Trim();
+            cmd.Parameters.Add("@ManagerID", SqlDbType.Int).Value = managerId;
+            cmd.Parameters.Add("@OpenTime", SqlDbType.Time).Value = openTime;
+            cmd.Parameters.Add("@CloseTime", SqlDbType.Time).Value = closeTime;
+            cmd.Parameters.Add("@DaysOpen", SqlDbType.NVarChar, 50).Value = daysOpen.Trim();
+            cmd.ExecuteNonQuery();
+        }
+
+        public void UpdateHub(int nodeId, string cityName, string areaName, int managerId,
+            TimeSpan openTime, TimeSpan closeTime, string daysOpen)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_UpdateHub", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
+            cmd.Parameters.Add("@CityName", SqlDbType.NVarChar, 50).Value = cityName.Trim();
+            cmd.Parameters.Add("@AreaName", SqlDbType.NVarChar, 80).Value = areaName.Trim();
+            cmd.Parameters.Add("@ManagerID", SqlDbType.Int).Value = managerId;
+            cmd.Parameters.Add("@OpenTime", SqlDbType.Time).Value = openTime;
+            cmd.Parameters.Add("@CloseTime", SqlDbType.Time).Value = closeTime;
+            cmd.Parameters.Add("@DaysOpen", SqlDbType.NVarChar, 50).Value = daysOpen.Trim();
+            cmd.ExecuteNonQuery();
+        }
+
+        public void DeleteHub(int nodeId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteHub", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetManagedProduce()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT p.ProduceID, p.ProduceName, p.CategoryID, c.CategoryName,
+                                  p.Description, p.ImageUrl, p.IsActive,
+                                  pp.FarmPricePerKg, pp.RetailPricePerKg
+                           FROM dbo.Produce p
+                           JOIN dbo.Categories c ON p.CategoryID = c.CategoryID
+                           LEFT JOIN dbo.ProducePrices pp
+                             ON pp.ProduceID = p.ProduceID AND pp.IsCurrent = 1
+                           ORDER BY c.CategoryName, p.ProduceName;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataRow? GetManagedProduceItem(int produceId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT p.ProduceID, p.ProduceName, p.CategoryID, p.ImageUrl,
+                                  p.Description, pp.FarmPricePerKg, pp.RetailPricePerKg
+                           FROM dbo.Produce p
+                           LEFT JOIN dbo.ProducePrices pp
+                             ON pp.ProduceID = p.ProduceID AND pp.IsCurrent = 1
+                           WHERE p.ProduceID = @ProduceID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt.Rows.Count == 0 ? null : dt.Rows[0];
+        }
+
+        public void AddProduce(string produceName, int categoryId, string imageUrl, string description,
+            decimal farmPrice, decimal retailPrice)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_AddProduce", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ProduceName", SqlDbType.NVarChar, 80).Value = produceName.Trim();
+            cmd.Parameters.Add("@CategoryID", SqlDbType.Int).Value = categoryId;
+            cmd.Parameters.Add("@ImageUrl", SqlDbType.NVarChar, 300).Value = imageUrl.Trim();
+            cmd.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = description.Trim();
+            cmd.Parameters.Add("@FarmPricePerKg", SqlDbType.Decimal).Value = farmPrice;
+            cmd.Parameters.Add("@RetailPricePerKg", SqlDbType.Decimal).Value = retailPrice;
+            cmd.Parameters["@FarmPricePerKg"].Precision = 10;
+            cmd.Parameters["@FarmPricePerKg"].Scale = 2;
+            cmd.Parameters["@RetailPricePerKg"].Precision = 10;
+            cmd.Parameters["@RetailPricePerKg"].Scale = 2;
+            cmd.ExecuteNonQuery();
+        }
+
+        public void UpdateProduce(int produceId, string produceName, int categoryId, string imageUrl,
+            string description, decimal farmPrice, decimal retailPrice)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_UpdateProduce", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            cmd.Parameters.Add("@ProduceName", SqlDbType.NVarChar, 80).Value = produceName.Trim();
+            cmd.Parameters.Add("@CategoryID", SqlDbType.Int).Value = categoryId;
+            cmd.Parameters.Add("@ImageUrl", SqlDbType.NVarChar, 300).Value = imageUrl.Trim();
+            cmd.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = description.Trim();
+            cmd.Parameters.Add("@FarmPricePerKg", SqlDbType.Decimal).Value = farmPrice;
+            cmd.Parameters.Add("@RetailPricePerKg", SqlDbType.Decimal).Value = retailPrice;
+            cmd.Parameters["@FarmPricePerKg"].Precision = 10;
+            cmd.Parameters["@FarmPricePerKg"].Scale = 2;
+            cmd.Parameters["@RetailPricePerKg"].Precision = 10;
+            cmd.Parameters["@RetailPricePerKg"].Scale = 2;
+            cmd.ExecuteNonQuery();
+        }
+
+        public void DeleteProduce(int produceId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteProduce", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetManagedUsers()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT UserID, FullName, Email, Role, Phone, CityArea, IsActive
+                           FROM dbo.Users ORDER BY Role, FullName;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataRow? GetManagedUser(int userId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT UserID, FullName, Email, Role, Phone, CityArea
+                           FROM dbo.Users WHERE UserID = @UserID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt.Rows.Count == 0 ? null : dt.Rows[0];
+        }
+
+        public void AddManagedUser(string fullName, string email, string password, string phone,
+            string role, string cityArea)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_AddManagedUser", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            string passwordHash = _passwordHasher.HashPassword(new User { Role = role }, password);
+            cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
+            cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = email.Trim().ToLowerInvariant();
+            cmd.Parameters.Add("@Password", SqlDbType.NVarChar, 256).Value = passwordHash;
+            cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
+            cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 20).Value = role;
+            cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
+            cmd.ExecuteNonQuery();
+        }
+
+        public void UpdateManagedUser(int userId, string fullName, string phone, string cityArea)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_UpdateManagedUser", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
+            cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
+            cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
+            cmd.ExecuteNonQuery();
+        }
+
+        public void SetManagedUserActive(int userId, bool isActive, int adminId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_SetManagedUserActive", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            cmd.Parameters.Add("@IsActive", SqlDbType.Bit).Value = isActive;
+            cmd.Parameters.Add("@AdminUserID", SqlDbType.Int).Value = adminId;
+            cmd.ExecuteNonQuery();
+        }
+
+        public DataTable GetManagedAnnouncements()
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT a.AnnouncementID, a.Title, a.MessageText, a.Audience,
+                                  a.CreatedAt, a.IsActive, u.FullName AS AdminName
+                           FROM dbo.Announcements a
+                           JOIN dbo.Users u ON a.CreatedBy = u.UserID
+                           ORDER BY a.CreatedAt DESC;";
+            using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt;
+        }
+
+        public DataRow? GetManagedAnnouncement(int announcementId)
+        {
+            using SqlConnection conn = OpenConn();
+            string sql = @"SELECT AnnouncementID, Title, MessageText, Audience
+                           FROM dbo.Announcements WHERE AnnouncementID = @AnnouncementID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
+            using SqlDataAdapter da = new SqlDataAdapter(cmd);
+            DataTable dt = new DataTable();
+            da.Fill(dt);
+            return dt.Rows.Count == 0 ? null : dt.Rows[0];
+        }
+
+        public void UpdateAnnouncement(int announcementId, string title, string messageText, string audience)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_UpdateAnnouncement", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
+            cmd.Parameters.Add("@Title", SqlDbType.NVarChar, 100).Value = title.Trim();
+            cmd.Parameters.Add("@MessageText", SqlDbType.NVarChar, 1000).Value = messageText.Trim();
+            cmd.Parameters.Add("@Audience", SqlDbType.NVarChar, 20).Value = audience;
+            cmd.ExecuteNonQuery();
+        }
+
+        public void DeleteAnnouncement(int announcementId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteAnnouncement", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
+            cmd.ExecuteNonQuery();
         }
     }
 }

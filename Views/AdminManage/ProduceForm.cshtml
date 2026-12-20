@@ -1,0 +1,61 @@
+@using System.Data
+@model MandiDirect.Models.ProduceForm
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable categories = ViewBag.Categories as DataTable ?? new DataTable();
+    bool editing = Model.ProduceId > 0;
+}
+
+<div class="page-header">
+    <h1 class="page-title">@(editing ? "Edit Produce & Prices" : "Add Produce")</h1>
+    @if (editing)
+    {
+        <p class="page-subtitle">Saving prices adds a new entry to ProducePrices; old prices are retained.</p>
+    }
+</div>
+
+<div class="panel-card" style="max-width:640px;">
+    <form method="post" action="@(editing ? "/AdminManage/UpdateProduce" : "/AdminManage/CreateProduce")">
+        @Html.AntiForgeryToken()
+        @if (editing)
+        {
+            <input type="hidden" name="ProduceId" value="@Model.ProduceId" />
+        }
+        <div class="form-group">
+            <label for="ProduceName">Produce name</label>
+            <input id="ProduceName" name="ProduceName" class="input-control" maxlength="80" value="@Model.ProduceName" required />
+        </div>
+        <div class="form-group">
+            <label for="CategoryId">Category</label>
+            <select id="CategoryId" name="CategoryId" class="input-control" required>
+                <option value="">Select a category</option>
+                @foreach (DataRow category in categories.Rows)
+                {
+                    <option value="@category["CategoryID"]" selected="@(Model.CategoryId == Convert.ToInt32(category["CategoryID"]))">
+                        @category["CategoryName"]
+                    </option>
+                }
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="ImageUrl">Image URL</label>
+            <input id="ImageUrl" name="ImageUrl" type="url" class="input-control" maxlength="300" value="@Model.ImageUrl" required />
+        </div>
+        <div class="form-group">
+            <label for="Description">Description</label>
+            <textarea id="Description" name="Description" rows="3" maxlength="500" class="input-control" required>@Model.Description</textarea>
+        </div>
+        <div class="form-row-2">
+            <div class="form-group">
+                <label for="FarmPricePerKg">Farm price / Kg (Rs.)</label>
+                <input id="FarmPricePerKg" name="FarmPricePerKg" type="number" step="0.01" min="0.01" class="input-control" value="@Model.FarmPricePerKg" required />
+            </div>
+            <div class="form-group">
+                <label for="RetailPricePerKg">Retail price / Kg (Rs.)</label>
+                <input id="RetailPricePerKg" name="RetailPricePerKg" type="number" step="0.01" min="0.01" class="input-control" value="@Model.RetailPricePerKg" required />
+            </div>
+        </div>
+        <button type="submit" class="btn-primary">@(editing ? "Save Changes" : "Add Produce")</button>
+        <a href="/AdminManage/Produce" class="btn-green">Cancel</a>
+    </form>
+</div>

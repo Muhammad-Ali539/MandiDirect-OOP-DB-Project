@@ -48,7 +48,7 @@
 ## How to Run Locally
 
 1. For a new setup, open **SQL Server Management Studio (SSMS)** and execute `Database/Mandi direct db.sql` to create `MandiDirectDB` with tables, triggers, procedures, views, and seed data.
-2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements and per-user announcement read tracking, the password-hash column size, hub hours, additional Lahore hubs, the cancelled order status, and case-insensitive duplicate-email prevention. This update script preserves existing data and can be rerun.
+2. For an existing database, execute `Database/Feature updates.sql` to add farmer produce requests, targeted announcements and per-user announcement read tracking, the password-hash column size, hub hours, additional Lahore hubs, the cancelled order status, case-insensitive duplicate-email prevention, admin management status fields and procedures, and procedures for batch submissions, produce requests, announcements, and profile updates. This update script preserves existing data and can be rerun.
 3. Execute `Database/PasswordResetFeature.sql` to add the `PasswordResetCodes` table and the two OTP procedures. It preserves existing data and can be rerun.
 4. Update `DefaultConnection` in `appsettings.json` with your local SQL Server instance name.
 5. `appsettings.json` is set to `"EmailMode": "Fake"` by default. In Fake mode, the app creates a `FakeInbox` folder in the project directory and writes each demo email there. To send real email, change the mode to `"Real"` and set `SenderAddress` and `AppPassword` to a Gmail address and its Google app password.

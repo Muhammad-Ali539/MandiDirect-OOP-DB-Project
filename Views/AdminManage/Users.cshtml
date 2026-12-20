@@ -1,0 +1,62 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable users = ViewBag.Users as DataTable ?? new DataTable();
+    int currentUserId = ViewBag.UserId ?? 0;
+}
+
+<div class="page-header">
+    <h1 class="page-title">Manage Users</h1>
+    <p class="page-subtitle">Update user details and switch accounts on or off.</p>
+    <a href="/AdminManage/AddUser" class="btn-green">Add user</a>
+</div>
+
+<div class="panel-card">
+    @if (users.Rows.Count == 0)
+    {
+        <p>No users have been registered yet.</p>
+    }
+    else
+    {
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Name</th><th>Email</th><th>Role</th><th>Hub</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow user in users.Rows)
+                    {
+                        int userId = Convert.ToInt32(user["UserID"]);
+                        bool active = Convert.ToBoolean(user["IsActive"]);
+                        <tr>
+                            <td>@user["FullName"]</td>
+                            <td>@user["Email"]</td>
+                            <td>@user["Role"]</td>
+                            <td>@user["CityArea"]</td>
+                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td>
+                                <a href="/AdminManage/EditUser?id=@userId" class="btn-green">Edit</a>
+                                @if (active && userId == currentUserId)
+                                {
+                                    <span>Your account</span>
+                                }
+                                else
+                                {
+                                    <form method="post" action="/AdminManage/SetUserActive" style="display:inline;"
+                                          onsubmit="return confirm('@(active ? "Deactivate" : "Activate") this user account?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@userId" />
+                                        <input type="hidden" name="isActive" value="@(!active)" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:@(active ? "#dc2626" : "#15803d");">
+                                            @(active ? "Deactivate" : "Activate")
+                                        </button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

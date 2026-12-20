@@ -1,0 +1,33 @@
+@model MandiDirect.Models.AnnouncementForm
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<div class="page-header">
+    <h1 class="page-title">Edit Announcement</h1>
+</div>
+
+<div class="panel-card" style="max-width:640px;">
+    <form method="post" action="/AdminManage/UpdateAnnouncement">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="AnnouncementId" value="@Model.AnnouncementId" />
+        <div class="form-group">
+            <label for="Title">Title</label>
+            <input id="Title" name="Title" maxlength="100" class="input-control" value="@Model.Title" required />
+        </div>
+        <div class="form-group">
+            <label for="MessageText">Message</label>
+            <textarea id="MessageText" name="MessageText" maxlength="1000" rows="4" class="input-control" required>@Model.MessageText</textarea>
+        </div>
+        <div class="form-group">
+            <label for="Audience">Audience</label>
+            <select id="Audience" name="Audience" class="input-control" required>
+                <option value="Farmers" selected="@(Model.Audience == "Farmers")">Farmers</option>
+                <option value="Customers" selected="@(Model.Audience == "Customers")">Customers</option>
+                <option value="Everyone" selected="@(Model.Audience == "Everyone")">Everyone</option>
+            </select>
+        </div>
+        <button type="submit" class="btn-primary">Save Changes</button>
+        <a href="/AdminManage/Announcements" class="btn-green">Cancel</a>
+    </form>
+</div>

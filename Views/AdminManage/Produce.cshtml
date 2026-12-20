@@ -1,0 +1,50 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable produce = ViewBag.Produce as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Manage Produce &amp; Prices</h1>
+    <p class="page-subtitle">Price edits create a new current price row and keep the previous price history.</p>
+    <a href="/AdminManage/AddProduce" class="btn-green">Add produce</a>
+</div>
+
+<div class="panel-card">
+    @if (produce.Rows.Count == 0)
+    {
+        <p>No produce has been added yet.</p>
+    }
+    else
+    {
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Produce</th><th>Category</th><th>Farm price / Kg</th><th>Retail price / Kg</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow item in produce.Rows)
+                    {
+                        bool active = Convert.ToBoolean(item["IsActive"]);
+                        <tr>
+                            <td>@item["ProduceName"]</td>
+                            <td>@item["CategoryName"]</td>
+                            <td>Rs. @(item["FarmPricePerKg"] == DBNull.Value ? "—" : Convert.ToDecimal(item["FarmPricePerKg"]).ToString("N2"))</td>
+                            <td>Rs. @(item["RetailPricePerKg"] == DBNull.Value ? "—" : Convert.ToDecimal(item["RetailPricePerKg"]).ToString("N2"))</td>
+                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td>
+                                <a href="/AdminManage/EditProduce?id=@item["ProduceID"]" class="btn-green">Edit</a>
+                                <form method="post" action="/AdminManage/DeleteProduce" style="display:inline;"
+                                      onsubmit="return confirm('Switch this produce off? Existing orders and price history will remain.');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@item["ProduceID"]" />
+                                    <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

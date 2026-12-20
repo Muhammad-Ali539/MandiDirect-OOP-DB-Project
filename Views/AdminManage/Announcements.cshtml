@@ -1,0 +1,52 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable announcements = ViewBag.Announcements as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Manage Announcements</h1>
+    <p class="page-subtitle">Edit published notices or switch them off. New notices can be published from Notifications.</p>
+</div>
+
+<div class="panel-card">
+    @if (announcements.Rows.Count == 0)
+    {
+        <p>No announcements have been published.</p>
+    }
+    else
+    {
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Title</th><th>Audience</th><th>Message</th><th>Created</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow announcement in announcements.Rows)
+                    {
+                        bool active = Convert.ToBoolean(announcement["IsActive"]);
+                        <tr>
+                            <td>@announcement["Title"]</td>
+                            <td>@announcement["Audience"]</td>
+                            <td>@announcement["MessageText"]</td>
+                            <td>@Convert.ToDateTime(announcement["CreatedAt"]).ToString("dd MMM yyyy")</td>
+                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td>
+                                <a href="/AdminManage/EditAnnouncement?id=@announcement["AnnouncementID"]" class="btn-green">Edit</a>
+                                @if (active)
+                                {
+                                    <form method="post" action="/AdminManage/DeleteAnnouncement" style="display:inline;"
+                                          onsubmit="return confirm('Switch off this announcement?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@announcement["AnnouncementID"]" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

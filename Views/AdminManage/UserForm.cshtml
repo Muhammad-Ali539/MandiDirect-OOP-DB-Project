@@ -1,0 +1,85 @@
+@using System.Data
+@model MandiDirect.Models.ManagedUserForm
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable hubs = ViewBag.Hubs as DataTable ?? new DataTable();
+    bool editing = Model.UserId > 0;
+}
+
+<div class="page-header">
+    <h1 class="page-title">@(editing ? "Edit User" : "Add User")</h1>
+    @if (!editing)
+    {
+        <p class="page-subtitle">This page creates Admin or NodeManager accounts only.</p>
+    }
+</div>
+
+<div class="panel-card" style="max-width:640px;">
+    <form method="post" action="@(editing ? "/AdminManage/UpdateUser" : "/AdminManage/CreateUser")">
+        @Html.AntiForgeryToken()
+        @if (editing)
+        {
+            <input type="hidden" name="UserId" value="@Model.UserId" />
+            <input type="hidden" name="Email" value="@Model.Email" />
+            <input type="hidden" name="Role" value="@Model.Role" />
+        }
+        <div class="form-group">
+            <label for="FullName">Full name</label>
+            <input id="FullName" name="FullName" class="input-control" maxlength="100" value="@Model.FullName" required />
+        </div>
+        @if (!editing)
+        {
+            <div class="form-group">
+                <label for="Email">Email</label>
+                <input id="Email" name="Email" type="email" class="input-control" maxlength="100" value="@Model.Email" placeholder="name@example.com" required />
+            </div>
+        }
+        else
+        {
+            <div class="form-group">
+                <label>Email</label>
+                <input class="input-control" value="@Model.Email" readonly />
+            </div>
+        }
+        <div class="form-group">
+            <label for="Phone">Phone</label>
+            <input id="Phone" name="Phone" class="input-control" maxlength="20" value="@Model.Phone" required />
+        </div>
+        @if (!editing)
+        {
+            <div class="form-group">
+                <label for="Role">Role</label>
+                <select id="Role" name="Role" class="input-control" required>
+                    <option value="NodeManager" selected="@(Model.Role == "NodeManager")">NodeManager</option>
+                    <option value="Admin" selected="@(Model.Role == "Admin")">Admin</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="Password">Initial password</label>
+                <input id="Password" name="Password" type="password" minlength="6" class="input-control" required />
+            </div>
+        }
+        else
+        {
+            <div class="form-group">
+                <label>Role</label>
+                <input class="input-control" value="@Model.Role" readonly />
+            </div>
+        }
+        <div class="form-group">
+            <label for="CityArea">Hub</label>
+            <select id="CityArea" name="CityArea" class="input-control" required>
+                <option value="">Select an active hub</option>
+                @foreach (DataRow hub in hubs.Rows)
+                {
+                    string cityArea = $"{hub["CityName"]} - {hub["AreaName"]}";
+                    <option value="@cityArea" selected="@(string.Equals(Model.CityArea, cityArea, StringComparison.OrdinalIgnoreCase))">
+                        @cityArea
+                    </option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn-primary">@(editing ? "Save Changes" : "Create User")</button>
+        <a href="/AdminManage/Users" class="btn-green">Cancel</a>
+    </form>
+</div>

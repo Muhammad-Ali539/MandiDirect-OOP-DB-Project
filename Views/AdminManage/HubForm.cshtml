@@ -1,0 +1,62 @@
+@using System.Data
+@model MandiDirect.Models.HubForm
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable managers = ViewBag.Managers as DataTable ?? new DataTable();
+    bool editing = Model.NodeId > 0;
+}
+
+<div class="page-header">
+    <h1 class="page-title">@(editing ? "Edit Hub" : "Add Hub")</h1>
+    <p class="page-subtitle">Every active hub has one assigned Node Manager.</p>
+</div>
+
+<div class="panel-card" style="max-width:640px;">
+    <form method="post" action="@(editing ? "/AdminManage/UpdateHub" : "/AdminManage/CreateHub")">
+        @Html.AntiForgeryToken()
+        @if (editing)
+        {
+            <input type="hidden" name="NodeId" value="@Model.NodeId" />
+        }
+        <div class="form-group">
+            <label for="CityName">City</label>
+            <input id="CityName" name="CityName" class="input-control" maxlength="50" value="@Model.CityName" required />
+        </div>
+        <div class="form-group">
+            <label for="AreaName">Area</label>
+            <input id="AreaName" name="AreaName" class="input-control" maxlength="80" value="@Model.AreaName" required />
+        </div>
+        <div class="form-group">
+            <label for="ManagerId">Node Manager</label>
+            <select id="ManagerId" name="ManagerId" class="input-control" required>
+                <option value="">Select a manager</option>
+                @foreach (DataRow manager in managers.Rows)
+                {
+                    <option value="@manager["UserID"]" selected="@(Model.ManagerId == Convert.ToInt32(manager["UserID"]))">
+                        @manager["FullName"]
+                    </option>
+                }
+            </select>
+            @if (managers.Rows.Count == 0)
+            {
+                <small>No unassigned active Node Managers are available. Add one from Manage Users first.</small>
+            }
+        </div>
+        <div class="form-row-2">
+            <div class="form-group">
+                <label for="OpenTime">Opening time</label>
+                <input id="OpenTime" type="time" name="OpenTime" class="input-control" value="@Model.OpenTime" required />
+            </div>
+            <div class="form-group">
+                <label for="CloseTime">Closing time</label>
+                <input id="CloseTime" type="time" name="CloseTime" class="input-control" value="@Model.CloseTime" required />
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="DaysOpen">Days open</label>
+            <input id="DaysOpen" name="DaysOpen" class="input-control" maxlength="50" value="@Model.DaysOpen" required />
+        </div>
+        <button type="submit" class="btn-primary">@(editing ? "Save Hub" : "Add Hub")</button>
+        <a href="/AdminManage/Hubs" class="btn-green">Cancel</a>
+    </form>
+</div>

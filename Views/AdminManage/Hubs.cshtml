@@ -1,0 +1,54 @@
+@using System.Data
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    DataTable hubs = ViewBag.Hubs as DataTable ?? new DataTable();
+}
+
+<div class="page-header">
+    <h1 class="page-title">Manage Hubs</h1>
+    <p class="page-subtitle">Add and update hub details, hours, and assigned Node Manager.</p>
+    <a href="/AdminManage/AddHub" class="btn-green">Add hub</a>
+</div>
+
+<div class="panel-card">
+    @if (hubs.Rows.Count == 0)
+    {
+        <p>No hubs have been added yet.</p>
+    }
+    else
+    {
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>City</th><th>Area</th><th>Opening Hours</th><th>Days Open</th>
+                        <th>Manager</th><th>Status</th><th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow hub in hubs.Rows)
+                    {
+                        bool active = Convert.ToBoolean(hub["IsActive"]);
+                        <tr>
+                            <td>@hub["CityName"]</td>
+                            <td>@hub["AreaName"]</td>
+                            <td>@hub["OpenTime"]–@hub["CloseTime"]</td>
+                            <td>@hub["DaysOpen"]</td>
+                            <td>@hub["ManagerName"]</td>
+                            <td><span class="tag-pill">@(active ? "Active" : "Inactive")</span></td>
+                            <td>
+                                <a href="/AdminManage/EditHub?id=@hub["NodeID"]" class="btn-green">Edit</a>
+                                <form method="post" action="/AdminManage/DeleteHub" style="display:inline;"
+                                      onsubmit="return confirm('Switch this hub off? Existing order history will remain.');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@hub["NodeID"]" />
+                                    <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

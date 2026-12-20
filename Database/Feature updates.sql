@@ -198,3 +198,599 @@ BEGIN
     VALUES (@FullName, @Email, @Password, @Phone, @Role, @SecurityQuestion, @SecurityAnswer, @CityArea);
 END;
 GO
+
+IF COL_LENGTH('dbo.CityNodes', 'IsActive') IS NULL
+    ALTER TABLE dbo.CityNodes ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_CityNodes_IsActive DEFAULT 1 WITH VALUES;
+GO
+
+IF COL_LENGTH('dbo.Produce', 'IsActive') IS NULL
+    ALTER TABLE dbo.Produce ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_Produce_IsActive DEFAULT 1 WITH VALUES;
+GO
+
+IF COL_LENGTH('dbo.Users', 'IsActive') IS NULL
+    ALTER TABLE dbo.Users ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_Users_IsActive DEFAULT 1 WITH VALUES;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddHub
+    @CityName NVARCHAR(50),
+    @AreaName NVARCHAR(80),
+    @ManagerID INT,
+    @OpenTime TIME,
+    @CloseTime TIME,
+    @DaysOpen NVARCHAR(50)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@CityName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@AreaName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@DaysOpen)), '') IS NULL
+       OR @CloseTime <= @OpenTime
+    BEGIN
+        RAISERROR('Enter valid hub details and opening hours.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.Users
+        WHERE UserID = @ManagerID AND Role = 'NodeManager' AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active Node Manager.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE LOWER(LTRIM(RTRIM(CityName))) = LOWER(LTRIM(RTRIM(@CityName)))
+          AND LOWER(LTRIM(RTRIM(AreaName))) = LOWER(LTRIM(RTRIM(@AreaName)))
+    )
+    BEGIN
+        RAISERROR('A hub with this city and area already exists.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE ManagerID = @ManagerID AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('This Node Manager is already assigned to an active hub.', 16, 1);
+        RETURN;
+    END;
+
+    INSERT INTO dbo.CityNodes (CityName, AreaName, ManagerID, OpenTime, CloseTime, DaysOpen)
+    VALUES (LTRIM(RTRIM(@CityName)), LTRIM(RTRIM(@AreaName)), @ManagerID,
+            @OpenTime, @CloseTime, LTRIM(RTRIM(@DaysOpen)));
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateHub
+    @NodeID INT,
+    @CityName NVARCHAR(50),
+    @AreaName NVARCHAR(80),
+    @ManagerID INT,
+    @OpenTime TIME,
+    @CloseTime TIME,
+    @DaysOpen NVARCHAR(50)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@CityName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@AreaName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@DaysOpen)), '') IS NULL
+       OR @CloseTime <= @OpenTime
+    BEGIN
+        RAISERROR('Enter valid hub details and opening hours.', 16, 1);
+        RETURN;
+    END;
+
+    DECLARE @CurrentManagerID INT;
+    SELECT @CurrentManagerID = ManagerID
+    FROM dbo.CityNodes
+    WHERE NodeID = @NodeID;
+
+    IF @CurrentManagerID IS NULL
+    BEGIN
+        RAISERROR('The hub was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.Users
+        WHERE UserID = @ManagerID AND Role = 'NodeManager' AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active Node Manager.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE LOWER(LTRIM(RTRIM(CityName))) = LOWER(LTRIM(RTRIM(@CityName)))
+          AND LOWER(LTRIM(RTRIM(AreaName))) = LOWER(LTRIM(RTRIM(@AreaName)))
+          AND NodeID <> @NodeID
+    )
+    BEGIN
+        RAISERROR('A hub with this city and area already exists.', 16, 1);
+        RETURN;
+    END;
+
+    IF @ManagerID <> @CurrentManagerID AND EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE ManagerID = @ManagerID AND IsActive = 1 AND NodeID <> @NodeID
+    )
+    BEGIN
+        RAISERROR('This Node Manager is already assigned to another active hub.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.CityNodes
+    SET CityName = LTRIM(RTRIM(@CityName)),
+        AreaName = LTRIM(RTRIM(@AreaName)),
+        ManagerID = @ManagerID,
+        OpenTime = @OpenTime,
+        CloseTime = @CloseTime,
+        DaysOpen = LTRIM(RTRIM(@DaysOpen))
+    WHERE NodeID = @NodeID;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DeleteHub
+    @NodeID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.CityNodes WHERE NodeID = @NodeID)
+    BEGIN
+        RAISERROR('The hub was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.Orders o
+        JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
+        WHERE o.NodeID = @NodeID AND d.PickupStatus = 'ReadyForPickup'
+    )
+    BEGIN
+        RAISERROR('This hub cannot be switched off while it has ReadyForPickup orders.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.CityNodes SET IsActive = 0 WHERE NodeID = @NodeID;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddProduce
+    @ProduceName NVARCHAR(80),
+    @CategoryID INT,
+    @ImageUrl NVARCHAR(300),
+    @Description NVARCHAR(500),
+    @FarmPricePerKg DECIMAL(10, 2),
+    @RetailPricePerKg DECIMAL(10, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@ProduceName)), '') IS NULL
+       OR @FarmPricePerKg <= 0 OR @RetailPricePerKg <= @FarmPricePerKg
+    BEGIN
+        RAISERROR('Enter a produce name and positive prices with retail above farm price.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Categories WHERE CategoryID = @CategoryID)
+    BEGIN
+        RAISERROR('Select a valid produce category.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.Produce
+        WHERE LOWER(LTRIM(RTRIM(ProduceName))) = LOWER(LTRIM(RTRIM(@ProduceName)))
+    )
+    BEGIN
+        RAISERROR('Produce with this name already exists.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        INSERT INTO dbo.Produce (CategoryID, ProduceName, Unit, ImageUrl, Description)
+        VALUES (@CategoryID, LTRIM(RTRIM(@ProduceName)), 'Kg',
+                LTRIM(RTRIM(@ImageUrl)), LTRIM(RTRIM(@Description)));
+
+        DECLARE @ProduceID INT = CONVERT(INT, SCOPE_IDENTITY());
+        INSERT INTO dbo.ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurrent)
+        VALUES (@ProduceID, @FarmPricePerKg, @RetailPricePerKg, 1);
+
+        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+        SELECT NodeID, @ProduceID, 0 FROM dbo.CityNodes;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateProduce
+    @ProduceID INT,
+    @ProduceName NVARCHAR(80),
+    @CategoryID INT,
+    @ImageUrl NVARCHAR(300),
+    @Description NVARCHAR(500),
+    @FarmPricePerKg DECIMAL(10, 2),
+    @RetailPricePerKg DECIMAL(10, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@ProduceName)), '') IS NULL
+       OR @FarmPricePerKg <= 0 OR @RetailPricePerKg <= @FarmPricePerKg
+    BEGIN
+        RAISERROR('Enter a produce name and positive prices with retail above farm price.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Categories WHERE CategoryID = @CategoryID)
+    BEGIN
+        RAISERROR('Select a valid produce category.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Produce WHERE ProduceID = @ProduceID)
+    BEGIN
+        RAISERROR('The produce item was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.Produce
+        WHERE LOWER(LTRIM(RTRIM(ProduceName))) = LOWER(LTRIM(RTRIM(@ProduceName)))
+          AND ProduceID <> @ProduceID
+    )
+    BEGIN
+        RAISERROR('Produce with this name already exists.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.Produce
+        SET CategoryID = @CategoryID, ProduceName = LTRIM(RTRIM(@ProduceName)),
+            ImageUrl = LTRIM(RTRIM(@ImageUrl)), Description = LTRIM(RTRIM(@Description))
+        WHERE ProduceID = @ProduceID;
+
+        UPDATE dbo.ProducePrices SET IsCurrent = 0
+        WHERE ProduceID = @ProduceID AND IsCurrent = 1;
+
+        INSERT INTO dbo.ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurrent)
+        VALUES (@ProduceID, @FarmPricePerKg, @RetailPricePerKg, 1);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DeleteProduce
+    @ProduceID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Produce WHERE ProduceID = @ProduceID)
+    BEGIN
+        RAISERROR('The produce item was not found.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.Produce SET IsActive = 0 WHERE ProduceID = @ProduceID;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddManagedUser
+    @FullName NVARCHAR(100),
+    @Email NVARCHAR(100),
+    @Password NVARCHAR(256),
+    @Phone NVARCHAR(20),
+    @Role NVARCHAR(20),
+    @CityArea NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Email = LOWER(LTRIM(RTRIM(@Email)));
+
+    IF NULLIF(LTRIM(RTRIM(@FullName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Phone)), '') IS NULL
+       OR @Role NOT IN ('Admin', 'NodeManager')
+    BEGIN
+        RAISERROR('Enter valid user details. Only Admin and NodeManager accounts can be added here.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (SELECT 1 FROM dbo.Users WHERE LOWER(LTRIM(RTRIM(Email))) = @Email)
+    BEGIN
+        RAISERROR('An account with this email already exists.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE CityName + ' - ' + AreaName = @CityArea AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active hub.', 16, 1);
+        RETURN;
+    END;
+
+    INSERT INTO dbo.Users (FullName, Email, Password, Phone, Role, CityArea)
+    VALUES (LTRIM(RTRIM(@FullName)), @Email, @Password,
+            LTRIM(RTRIM(@Phone)), @Role, LTRIM(RTRIM(@CityArea)));
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateManagedUser
+    @UserID INT,
+    @FullName NVARCHAR(100),
+    @Phone NVARCHAR(20),
+    @CityArea NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@FullName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Phone)), '') IS NULL
+    BEGIN
+        RAISERROR('Name and phone are required.', 16, 1);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.CityNodes
+        WHERE CityName + ' - ' + AreaName = @CityArea AND IsActive = 1
+    )
+    BEGIN
+        RAISERROR('Select an active hub.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.Users
+    SET FullName = LTRIM(RTRIM(@FullName)),
+        Phone = LTRIM(RTRIM(@Phone)),
+        CityArea = LTRIM(RTRIM(@CityArea))
+    WHERE UserID = @UserID;
+
+    IF @@ROWCOUNT = 0
+        RAISERROR('The user was not found.', 16, 1);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SetManagedUserActive
+    @UserID INT,
+    @IsActive BIT,
+    @AdminUserID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @UserID = @AdminUserID AND @IsActive = 0
+    BEGIN
+        RAISERROR('You cannot deactivate your own account.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.Users SET IsActive = @IsActive WHERE UserID = @UserID;
+    IF @@ROWCOUNT = 0
+        RAISERROR('The user was not found.', 16, 1);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateAnnouncement
+    @AnnouncementID INT,
+    @Title NVARCHAR(100),
+    @MessageText NVARCHAR(1000),
+    @Audience NVARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NULLIF(LTRIM(RTRIM(@Title)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@MessageText)), '') IS NULL
+       OR @Audience NOT IN ('Farmers', 'Customers', 'Everyone')
+    BEGIN
+        RAISERROR('Enter a title, message, and valid announcement audience.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.Announcements
+    SET Title = LTRIM(RTRIM(@Title)),
+        MessageText = LTRIM(RTRIM(@MessageText)),
+        Audience = @Audience
+    WHERE AnnouncementID = @AnnouncementID;
+
+    IF @@ROWCOUNT = 0
+        RAISERROR('The announcement was not found.', 16, 1);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DeleteAnnouncement
+    @AnnouncementID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.Announcements SET IsActive = 0 WHERE AnnouncementID = @AnnouncementID;
+    IF @@ROWCOUNT = 0
+        RAISERROR('The announcement was not found.', 16, 1);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AddSupplyBatch
+    @ZameendarID INT,
+    @NodeID INT,
+    @ProduceID INT,
+    @SuppliedKg DECIMAL(10, 2),
+    @HarvestDate DATE,
+    @ExpiryDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO dbo.SupplyBatches
+        (ZameendarID, NodeID, ProduceID, SuppliedKg, HarvestDate, ExpiryDate, Status)
+    VALUES
+        (@ZameendarID, @NodeID, @ProduceID, @SuppliedKg, @HarvestDate, @ExpiryDate, 'Pending');
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SubmitProductRequest
+    @FarmerID INT,
+    @ProduceName NVARCHAR(80),
+    @CategoryID INT,
+    @ImageUrl NVARCHAR(300),
+    @Description NVARCHAR(500),
+    @FarmPricePerKg DECIMAL(10, 2),
+    @RetailPricePerKg DECIMAL(10, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @PendingCount INT;
+        SELECT @PendingCount = COUNT(*)
+        FROM dbo.ProductRequests WITH (UPDLOCK, HOLDLOCK)
+        WHERE FarmerID = @FarmerID AND Status = 'Pending';
+
+        IF @PendingCount >= 5
+            RAISERROR('You can have up to 5 pending produce requests at a time.', 16, 1);
+
+        INSERT INTO dbo.ProductRequests
+            (FarmerID, ProduceName, CategoryID, ImageUrl, Description,
+             FarmPricePerKg, RetailPricePerKg)
+        VALUES
+            (@FarmerID, @ProduceName, @CategoryID, @ImageUrl, @Description,
+             @FarmPricePerKg, @RetailPricePerKg);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ReviewProductRequest
+    @RequestID INT,
+    @AdminID INT,
+    @Approve BIT,
+    @AdminNote NVARCHAR(300)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @ProduceName NVARCHAR(80);
+        DECLARE @CategoryID INT;
+        DECLARE @ImageUrl NVARCHAR(300);
+        DECLARE @Description NVARCHAR(500);
+        DECLARE @FarmPricePerKg DECIMAL(10, 2);
+        DECLARE @RetailPricePerKg DECIMAL(10, 2);
+
+        SELECT @ProduceName = ProduceName,
+               @CategoryID = CategoryID,
+               @ImageUrl = ImageUrl,
+               @Description = Description,
+               @FarmPricePerKg = FarmPricePerKg,
+               @RetailPricePerKg = RetailPricePerKg
+        FROM dbo.ProductRequests WITH (UPDLOCK, HOLDLOCK)
+        WHERE RequestID = @RequestID AND Status = 'Pending';
+
+        IF @ProduceName IS NULL
+            RAISERROR('Pending produce request was not found.', 16, 1);
+
+        IF @Approve = 1
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM dbo.Produce
+                WHERE LOWER(ProduceName) = LOWER(@ProduceName)
+            )
+                RAISERROR('A produce item with this name already exists.', 16, 1);
+
+            INSERT INTO dbo.Produce (CategoryID, ProduceName, Unit, ImageUrl, Description)
+            VALUES (@CategoryID, @ProduceName, 'Kg', @ImageUrl, @Description);
+
+            DECLARE @NewProduceID INT = CONVERT(INT, SCOPE_IDENTITY());
+            INSERT INTO dbo.ProducePrices (ProduceID, FarmPricePerKg, RetailPricePerKg, IsCurrent)
+            VALUES (@NewProduceID, @FarmPricePerKg, @RetailPricePerKg, 1);
+
+            INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+            SELECT NodeID, @NewProduceID, 0 FROM dbo.CityNodes;
+        END;
+
+        UPDATE dbo.ProductRequests
+        SET Status = CASE WHEN @Approve = 1 THEN 'Approved' ELSE 'Rejected' END,
+            AdminNote = LTRIM(RTRIM(@AdminNote)),
+            ReviewedBy = @AdminID,
+            ReviewedAt = GETDATE()
+        WHERE RequestID = @RequestID AND Status = 'Pending';
+
+        IF @@ROWCOUNT <> 1
+            RAISERROR('The request has already been reviewed.', 16, 1);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_CreateAnnouncement
+    @Title NVARCHAR(100),
+    @MessageText NVARCHAR(1000),
+    @Audience NVARCHAR(20),
+    @CreatedBy INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO dbo.Announcements (Title, MessageText, Audience, CreatedBy)
+    VALUES (LTRIM(RTRIM(@Title)), LTRIM(RTRIM(@MessageText)), @Audience, @CreatedBy);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateUserProfile
+    @UserID INT,
+    @FullName NVARCHAR(100),
+    @Phone NVARCHAR(20),
+    @CityArea NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE dbo.Users
+    SET FullName = LTRIM(RTRIM(@FullName)),
+        Phone = LTRIM(RTRIM(@Phone)),
+        CityArea = LTRIM(RTRIM(@CityArea))
+    WHERE UserID = @UserID;
+END;
+GO
