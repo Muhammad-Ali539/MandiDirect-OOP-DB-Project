@@ -831,3 +831,172 @@ BEGIN
     WHERE UserID = @UserID;
 END;
 GO
+
+IF COL_LENGTH('dbo.SupplyBatches', 'IsActive') IS NULL
+    ALTER TABLE dbo.SupplyBatches ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_SupplyBatches_IsActive DEFAULT 1 WITH VALUES;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ApproveBatch
+    @BatchID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @NodeID INT;
+    DECLARE @ProduceID INT;
+    DECLARE @Kg DECIMAL(10, 2);
+    DECLARE @Status NVARCHAR(20);
+
+    SELECT @NodeID = NodeID,
+           @ProduceID = ProduceID,
+           @Kg = SuppliedKg,
+           @Status = Status
+    FROM dbo.SupplyBatches
+    WHERE BatchID = @BatchID AND IsActive = 1;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR('Active batch was not found.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Status <> 'Pending'
+    BEGIN
+        RAISERROR('Batch already processed.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.SupplyBatches
+    SET Status = 'Received'
+    WHERE BatchID = @BatchID AND Status = 'Pending' AND IsActive = 1;
+
+    IF @@ROWCOUNT <> 1
+    BEGIN
+        RAISERROR('Batch already processed.', 16, 1);
+        RETURN;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM dbo.NodeInventory
+        WHERE NodeID = @NodeID AND ProduceID = @ProduceID
+    )
+        UPDATE dbo.NodeInventory
+        SET AvailableKg = AvailableKg + @Kg
+        WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+    ELSE
+        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+        VALUES (@NodeID, @ProduceID, @Kg);
+END;
+GO
+
+IF OBJECT_ID('dbo.ProductRequests', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+       FROM sys.check_constraints
+       WHERE parent_object_id = OBJECT_ID('dbo.ProductRequests')
+         AND definition LIKE '%Cancelled%'
+   )
+BEGIN
+    DECLARE @ProductRequestStatusConstraint SYSNAME;
+    DECLARE @DropProductRequestStatusSql NVARCHAR(300);
+
+    SELECT TOP (1) @ProductRequestStatusConstraint = name
+    FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID('dbo.ProductRequests')
+      AND definition LIKE '%Pending%'
+      AND definition LIKE '%Approved%'
+      AND definition LIKE '%Rejected%';
+
+    IF @ProductRequestStatusConstraint IS NOT NULL
+    BEGIN
+        SET @DropProductRequestStatusSql =
+            N'ALTER TABLE dbo.ProductRequests DROP CONSTRAINT '
+            + QUOTENAME(@ProductRequestStatusConstraint);
+        EXEC sys.sp_executesql @DropProductRequestStatusSql;
+    END;
+
+    ALTER TABLE dbo.ProductRequests
+        ADD CONSTRAINT CK_ProductRequests_Status
+        CHECK (Status IN ('Pending', 'Approved', 'Rejected', 'Cancelled'));
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DeleteSupplyBatch
+    @BatchID INT,
+    @ZameendarID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Status NVARCHAR(20);
+    SELECT @Status = Status
+    FROM dbo.SupplyBatches WITH (UPDLOCK, HOLDLOCK)
+    WHERE BatchID = @BatchID
+      AND ZameendarID = @ZameendarID
+      AND IsActive = 1;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR('The batch was not found for this farmer.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Status <> 'Pending'
+    BEGIN
+        RAISERROR('Only pending batches can be deleted.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.SupplyBatches
+    SET IsActive = 0
+    WHERE BatchID = @BatchID
+      AND ZameendarID = @ZameendarID
+      AND Status = 'Pending'
+      AND IsActive = 1;
+
+    IF @@ROWCOUNT <> 1
+    BEGIN
+        RAISERROR('The batch status changed. Refresh and try again.', 16, 1);
+        RETURN;
+    END;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_CancelProductRequest
+    @RequestID INT,
+    @FarmerID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Status NVARCHAR(20);
+    SELECT @Status = Status
+    FROM dbo.ProductRequests WITH (UPDLOCK, HOLDLOCK)
+    WHERE RequestID = @RequestID AND FarmerID = @FarmerID;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR('The produce request was not found for this farmer.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Status <> 'Pending'
+    BEGIN
+        RAISERROR('Only pending produce requests can be cancelled.', 16, 1);
+        RETURN;
+    END;
+
+    UPDATE dbo.ProductRequests
+    SET Status = 'Cancelled'
+    WHERE RequestID = @RequestID
+      AND FarmerID = @FarmerID
+      AND Status = 'Pending';
+
+    IF @@ROWCOUNT <> 1
+    BEGIN
+        RAISERROR('The request status changed. Refresh and try again.', 16, 1);
+        RETURN;
+    END;
+END;
+GO

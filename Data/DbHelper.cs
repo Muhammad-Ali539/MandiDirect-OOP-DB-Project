@@ -301,6 +301,16 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
+        public void CancelProductRequest(int requestId, int farmerId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_CancelProductRequest", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@RequestID", SqlDbType.Int).Value = requestId;
+            cmd.Parameters.Add("@FarmerID", SqlDbType.Int).Value = farmerId;
+            cmd.ExecuteNonQuery();
+        }
+
         public void ReviewProductRequest(int requestId, int adminId, bool approve, string adminNote)
         {
             using SqlConnection conn = OpenConn();
@@ -588,6 +598,7 @@ namespace MandiDirect.Data
                            JOIN Users u ON sb.ZameendarID = u.UserID
                            JOIN CityNodes cn ON sb.NodeID = cn.NodeID
                            JOIN Produce p ON sb.ProduceID = p.ProduceID
+                           WHERE sb.IsActive = 1
                            ORDER BY sb.BatchID DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
@@ -604,7 +615,7 @@ namespace MandiDirect.Data
                            JOIN Users u ON sb.ZameendarID = u.UserID
                            JOIN CityNodes cn ON sb.NodeID = cn.NodeID
                            JOIN Produce p ON sb.ProduceID = p.ProduceID
-                           WHERE sb.ZameendarID = @ZameendarID
+                           WHERE sb.ZameendarID = @ZameendarID AND sb.IsActive = 1
                            ORDER BY sb.BatchID DESC;";
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@ZameendarID", zameendarId);
@@ -612,6 +623,16 @@ namespace MandiDirect.Data
             DataTable dt = new DataTable();
             da.Fill(dt);
             return dt;
+        }
+
+        public void DeleteSupplyBatch(int batchId, int zameendarId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteSupplyBatch", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@BatchID", SqlDbType.Int).Value = batchId;
+            cmd.Parameters.Add("@ZameendarID", SqlDbType.Int).Value = zameendarId;
+            cmd.ExecuteNonQuery();
         }
 
         public void ApproveBatch(int batchId)

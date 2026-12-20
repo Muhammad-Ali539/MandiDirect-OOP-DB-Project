@@ -38,7 +38,11 @@
                 <div class="form-group">
                     <label for="imageUrl">Image URL</label>
                     <input id="imageUrl" name="imageUrl" type="url" class="input-control" maxlength="300" placeholder="https://example.com/produce.jpg" required />
-                    <small>Paste a public link that opens the image itself (for example, https://example.com/images/apple.jpg). Google Images search/result-page links are not direct image URLs. This form does not upload image files.</small>
+                    <small>Paste a direct image link ending in .jpg or .png.</small>
+                    <details>
+                        <summary>More image URL help</summary>
+                        <small>Use a public link that opens the image itself. Search-result pages are not direct image links, and this form does not upload files.</small>
+                    </details>
                 </div>
                 <div class="form-group">
                     <label for="description">Description</label>
@@ -69,12 +73,17 @@
         {
             @foreach (DataRow request in requests.Rows)
             {
+                string status = request["Status"].ToString() ?? "";
+                string statusClass = status == "Pending" ? "status-pending"
+                    : status == "Approved" ? "status-approved"
+                    : status == "Cancelled" ? "status-cancelled"
+                    : "status-rejected";
                 <div style="border:1px solid #e5e7eb; border-radius:8px; padding:14px; margin-bottom:12px;">
                     <div style="display:flex; gap:12px; align-items:center;">
                         <img src="@request["ImageUrl"]" alt="@request["ProduceName"]" style="width:72px;height:72px;object-fit:cover;border-radius:8px;" />
                         <div>
                             <strong>@request["ProduceName"]</strong><br />
-                            <span class="tag-pill">@request["Status"]</span>
+                            <span class="status-badge @statusClass">@status</span>
                         </div>
                     </div>
                     <p>@request["Description"]</p>
@@ -82,6 +91,15 @@
                     @if (request["AdminNote"] != DBNull.Value && !string.IsNullOrWhiteSpace(request["AdminNote"].ToString()))
                     {
                         <p><strong>Admin note:</strong> @request["AdminNote"]</p>
+                    }
+                    @if (status == "Pending")
+                    {
+                        <form method="post" action="/Mandi/CancelProductRequest"
+                              onsubmit="return confirm('Cancel this pending produce request? This frees one pending slot.');">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="requestId" value="@request["RequestID"]" />
+                            <button type="submit" class="btn-primary" style="background:#dc2626;">Cancel Request</button>
+                        </form>
                     }
                 </div>
             }

@@ -50,7 +50,7 @@
                 </div>
                 <div class="form-group">
                     <label for="expiryDate">Expiry Date</label>
-                    <input id="expiryDate" type="date" name="expiryDate" value="@DateTime.Today.AddDays(5).ToString("yyyy-MM-dd")" class="input-control" required />
+                    <input id="expiryDate" type="date" name="expiryDate" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" value="@DateTime.Today.AddDays(5).ToString("yyyy-MM-dd")" class="input-control" required />
                 </div>
             </div>
 
@@ -67,21 +67,80 @@
                     <th>Hub</th>
                     <th>Produce</th>
                     <th>Weight</th>
+                    <th>Expiry Date</th>
                     <th>Status</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach (DataRow b in batches.Rows)
+                @if (batches.Rows.Count == 0)
                 {
                     <tr>
-                        <td>#@b["BatchID"]</td>
-                        <td>@b["AreaName"]</td>
-                        <td>@b["ProduceName"]</td>
-                        <td>@b["SuppliedKg"] Kg</td>
-                        <td><span class="tag-pill">@b["Status"]</span></td>
+                        <td colspan="7">No batches submitted yet</td>
                     </tr>
+                }
+                else
+                {
+                    @foreach (DataRow b in batches.Rows)
+                    {
+                        string status = b["Status"].ToString() ?? "";
+                        string statusClass = status == "Pending" ? "status-pending"
+                            : status == "Received" ? "status-approved"
+                            : "status-rejected";
+                        <tr>
+                            <td>#@b["BatchID"]</td>
+                            <td>@b["AreaName"]</td>
+                            <td>@b["ProduceName"]</td>
+                            <td>@b["SuppliedKg"] Kg</td>
+                            <td>@Convert.ToDateTime(b["ExpiryDate"]).ToString("yyyy-MM-dd")</td>
+                            <td><span class="status-badge @statusClass">@status</span></td>
+                            <td>
+                                @if (status == "Pending")
+                                {
+                                    <form method="post" action="/Mandi/DeleteBatch"
+                                          onsubmit="return confirm('Delete this pending batch?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="batchId" value="@b["BatchID"]" />
+                                        <button type="submit" class="btn-primary" style="background:#dc2626;">Delete</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    (function () {
+        const harvestDate = document.getElementById("harvestDate");
+        const expiryDate = document.getElementById("expiryDate");
+
+        function nextDay(dateText) {
+            const parts = dateText.split("-").map(Number);
+            return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1))
+                .toISOString().slice(0, 10);
+        }
+
+        function updateExpiryMinimum() {
+            if (!harvestDate.value) {
+                expiryDate.removeAttribute("min");
+                return;
+            }
+
+            expiryDate.min = nextDay(harvestDate.value);
+            if (expiryDate.value && expiryDate.value < expiryDate.min) {
+                expiryDate.value = expiryDate.min;
+            }
+        }
+
+        harvestDate.addEventListener("change", updateExpiryMinimum);
+        updateExpiryMinimum();
+    })();
+</script>

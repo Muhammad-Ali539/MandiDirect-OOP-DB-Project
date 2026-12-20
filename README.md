@@ -23,8 +23,8 @@
 
 ### Key Features
 * **Role-Based Authentication:** Login, self-registration (`Customer` & `Zameendar`) with one normalized email per account and pickup-hub selection, plus email OTP password recovery.
-* **Blind Supply Chain:** Farmers submit harvest batches to city pickup hubs (`NodeManager` verifies and approves batches into live inventory) without exposing supplier identity to buyers.
-* **Farmer Produce Requests:** Farmers submit produce details, image URLs, and suggested prices for Admin approval. Each farmer can have up to five pending requests.
+* **Blind Supply Chain:** Farmers submit harvest batches to city pickup hubs (`NodeManager` verifies and approves batches into live inventory) without exposing supplier identity to buyers. Farmers can remove their own pending batches before review.
+* **Farmer Produce Requests:** Farmers submit produce details, image URLs, and suggested prices for Admin approval. Each farmer can have up to five pending requests and can cancel a pending request to free a slot.
 * **Customer Storefront & Digital Receipts:** Customers browse node-specific produce with live stock and receive a unique 6-character pickup receipt code. Card and wallet payments are simulated for this project; no real money is processed.
 * **Order Status:** Orders are `ReadyForPickup` after checkout, `Completed` after a Node Manager verifies pickup, and `Cancelled` if cancelled before pickup. Cancelled orders remain in history and return stock to inventory.
 * **Node Pickup Verification:** Node Managers verify customer receipt codes at pickup counters to prevent duplicate redemptions.

@@ -278,7 +278,7 @@ namespace MandiDirect.Controllers
                 string.IsNullOrWhiteSpace(description) || categoryId <= 0 ||
                 produceName.Trim().Length > 80 || imageUrl.Trim().Length > 300 ||
                 description.Trim().Length > 500 ||
-                farmPricePerKg <= 0 || retailPricePerKg <= farmPricePerKg ||
+                farmPricePerKg <= 0 || retailPricePerKg <= 0 || retailPricePerKg <= farmPricePerKg ||
                 !Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? imageUri) ||
                 (imageUri.Scheme != Uri.UriSchemeHttp && imageUri.Scheme != Uri.UriSchemeHttps))
             {
@@ -292,6 +292,31 @@ namespace MandiDirect.Controllers
                 _db.SubmitProductRequest(farmerId, produceName, categoryId, imageUrl, description,
                     farmPricePerKg, retailPricePerKg);
                 TempData["Success"] = "Produce request sent to Admin for approval.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("ProductRequests");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelProductRequest(int requestId)
+        {
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
+            if (requestId <= 0)
+            {
+                TempData["Error"] = "Select a valid produce request.";
+                return RedirectToAction("ProductRequests");
+            }
+
+            try
+            {
+                int farmerId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.CancelProductRequest(requestId, farmerId);
+                TempData["Success"] = "Produce request cancelled. One pending request slot is now available.";
             }
             catch (Exception ex)
             {
@@ -353,6 +378,31 @@ namespace MandiDirect.Controllers
             {
                 _db.AddSupplyBatch(zameendarId, nodeId, produceId, suppliedKg, harvestDate, expiryDate);
                 TempData["Success"] = "Harvest batch submitted to hub.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+            return RedirectToAction("SupplyBatches");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult DeleteBatch(int batchId)
+        {
+            var accessError = RequireLoginAndRole("Zameendar");
+            if (accessError != null) return accessError;
+            if (batchId <= 0)
+            {
+                TempData["Error"] = "Select a valid batch.";
+                return RedirectToAction("SupplyBatches");
+            }
+
+            try
+            {
+                int zameendarId = HttpContext.Session.GetInt32("UserId") ?? 0;
+                _db.DeleteSupplyBatch(batchId, zameendarId);
+                TempData["Success"] = $"Batch #{batchId} was deleted.";
             }
             catch (Exception ex)
             {
