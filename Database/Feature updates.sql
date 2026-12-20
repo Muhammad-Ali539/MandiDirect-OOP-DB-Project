@@ -13,6 +13,38 @@ GO
 ALTER TABLE dbo.Users ALTER COLUMN Password NVARCHAR(256) NOT NULL;
 GO
 
+IF COL_LENGTH('dbo.Users', 'IsActive') IS NULL
+    ALTER TABLE dbo.Users ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_Users_IsActive DEFAULT 1 WITH VALUES;
+GO
+
+IF COL_LENGTH('dbo.Users', 'FarmerApprovalStatus') IS NULL
+    ALTER TABLE dbo.Users ADD FarmerApprovalStatus NVARCHAR(20) NOT NULL
+        CONSTRAINT DF_Users_FarmerApprovalStatus DEFAULT 'Approved' WITH VALUES;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID('dbo.Users')
+      AND name = 'CK_Users_FarmerApprovalStatus'
+)
+    ALTER TABLE dbo.Users
+        ADD CONSTRAINT CK_Users_FarmerApprovalStatus
+        CHECK (FarmerApprovalStatus IN ('Pending', 'Approved', 'Rejected'));
+GO
+
+IF OBJECT_ID('dbo.FarmerDetails', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FarmerDetails (
+        UserID INT NOT NULL PRIMARY KEY,
+        FarmLocation NVARCHAR(150) NOT NULL,
+        ProduceTypes NVARCHAR(500) NOT NULL,
+        YearsFarmingExperience INT NOT NULL CHECK (YearsFarmingExperience >= 0),
+        CONSTRAINT FK_FarmerDetails_Users FOREIGN KEY (UserID) REFERENCES dbo.Users(UserID)
+    );
+END;
+GO
+
 IF COL_LENGTH('dbo.Produce', 'Description') IS NULL
     ALTER TABLE dbo.Produce ADD Description NVARCHAR(500) NOT NULL
         CONSTRAINT DF_Produce_Description DEFAULT '' WITH VALUES;
@@ -215,33 +247,80 @@ SELECT
 FROM HubSales;
 GO
 
-ALTER PROCEDURE dbo.sp_RegisterUser
+CREATE OR ALTER PROCEDURE dbo.sp_RegisterUser
     @FullName NVARCHAR(100),
     @Email NVARCHAR(100),
     @Password NVARCHAR(256),
     @Phone NVARCHAR(20),
     @Role NVARCHAR(20),
-    @SecurityQuestion NVARCHAR(150),
-    @SecurityAnswer NVARCHAR(100),
-    @CityArea NVARCHAR(100)
+    @CityArea NVARCHAR(100),
+    @FarmLocation NVARCHAR(150) = NULL,
+    @ProduceTypes NVARCHAR(500) = NULL,
+    @YearsFarmingExperience INT = NULL
 AS
 BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
     SET @Email = LOWER(LTRIM(RTRIM(@Email)));
 
-    IF EXISTS (SELECT 1 FROM dbo.Users WHERE LOWER(Email) = @Email)
+    IF NULLIF(LTRIM(RTRIM(@FullName)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Email)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Password)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Phone)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@CityArea)), '') IS NULL
     BEGIN
-        RAISERROR('An account with this email already exists.', 16, 1);
+        RAISERROR('Complete all required registration fields.', 16, 1);
         RETURN;
     END
 
-    IF @Role NOT IN ('Customer', 'Zameendar')
+    IF @Role IS NULL OR @Role NOT IN ('Customer', 'Zameendar')
     BEGIN
         RAISERROR('Self-registration is allowed for Customer or Zameendar only.', 16, 1);
         RETURN;
     END
 
-    INSERT INTO dbo.Users (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
-    VALUES (@FullName, @Email, @Password, @Phone, @Role, @SecurityQuestion, @SecurityAnswer, @CityArea);
+    IF @Role = 'Zameendar'
+       AND (NULLIF(LTRIM(RTRIM(@FarmLocation)), '') IS NULL
+            OR NULLIF(LTRIM(RTRIM(@ProduceTypes)), '') IS NULL
+            OR @YearsFarmingExperience IS NULL
+            OR @YearsFarmingExperience < 0)
+    BEGIN
+        RAISERROR('Enter the required farmer details and zero or more years of experience.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Users WHERE LOWER(LTRIM(RTRIM(Email))) = @Email)
+    BEGIN
+        RAISERROR('An account with this email already exists.', 16, 1);
+        RETURN;
+    END
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        INSERT INTO dbo.Users
+            (FullName, Email, Password, Phone, Role, CityArea, IsActive, FarmerApprovalStatus)
+        VALUES
+            (LTRIM(RTRIM(@FullName)), @Email, @Password, LTRIM(RTRIM(@Phone)), @Role,
+             LTRIM(RTRIM(@CityArea)),
+             CASE WHEN @Role = 'Zameendar' THEN 0 ELSE 1 END,
+             CASE WHEN @Role = 'Zameendar' THEN 'Pending' ELSE 'Approved' END);
+
+        IF @Role = 'Zameendar'
+        BEGIN
+            INSERT INTO dbo.FarmerDetails
+                (UserID, FarmLocation, ProduceTypes, YearsFarmingExperience)
+            VALUES
+                (CONVERT(INT, SCOPE_IDENTITY()), LTRIM(RTRIM(@FarmLocation)),
+                 LTRIM(RTRIM(@ProduceTypes)), @YearsFarmingExperience);
+        END;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -253,11 +332,6 @@ GO
 IF COL_LENGTH('dbo.Produce', 'IsActive') IS NULL
     ALTER TABLE dbo.Produce ADD IsActive BIT NOT NULL
         CONSTRAINT DF_Produce_IsActive DEFAULT 1 WITH VALUES;
-GO
-
-IF COL_LENGTH('dbo.Users', 'IsActive') IS NULL
-    ALTER TABLE dbo.Users ADD IsActive BIT NOT NULL
-        CONSTRAINT DF_Users_IsActive DEFAULT 1 WITH VALUES;
 GO
 
 IF EXISTS (
@@ -764,9 +838,58 @@ BEGIN
         RETURN;
     END;
 
+    IF @IsActive = 1 AND EXISTS (
+        SELECT 1 FROM dbo.Users
+        WHERE UserID = @UserID
+          AND Role = 'Zameendar'
+          AND FarmerApprovalStatus <> 'Approved'
+    )
+    BEGIN
+        RAISERROR('A farmer must be approved before the account can be activated.', 16, 1);
+        RETURN;
+    END;
+
     UPDATE dbo.Users SET IsActive = @IsActive WHERE UserID = @UserID;
     IF @@ROWCOUNT = 0
         RAISERROR('The user was not found.', 16, 1);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ReviewFarmerRegistration
+    @UserID INT,
+    @Approve BIT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @Approve IS NULL
+    BEGIN
+        RAISERROR('Choose approve or reject.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Users WITH (UPDLOCK, HOLDLOCK)
+            WHERE UserID = @UserID
+              AND Role = 'Zameendar'
+              AND FarmerApprovalStatus = 'Pending'
+        )
+            THROW 50012, 'This farmer registration is no longer pending review.', 1;
+
+        UPDATE dbo.Users
+        SET FarmerApprovalStatus = CASE WHEN @Approve = 1 THEN 'Approved' ELSE 'Rejected' END,
+            IsActive = @Approve
+        WHERE UserID = @UserID;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -1271,7 +1394,8 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_SearchManagedUsers
     @SearchTerm NVARCHAR(120) = NULL,
     @PageNumber INT = 1,
-    @PageSize INT = 20
+    @PageSize INT = 20,
+    @FarmerApprovalStatus NVARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1280,19 +1404,25 @@ BEGIN
     SET @PageSize = CASE WHEN @PageSize < 1 OR @PageSize > 100 THEN 20 ELSE @PageSize END;
 
     SELECT u.UserID, u.FullName, u.Email, u.Phone, u.Role, u.CityArea,
-           u.IsActive, cn.AreaName AS HubName,
+           u.IsActive, u.FarmerApprovalStatus,
+           fd.FarmLocation, fd.ProduceTypes, fd.YearsFarmingExperience,
+           cn.AreaName AS HubName,
            COUNT(*) OVER() AS TotalRows
     FROM dbo.Users u
     LEFT JOIN dbo.CityNodes cn ON cn.CityName + ' - ' + cn.AreaName = u.CityArea
+    LEFT JOIN dbo.FarmerDetails fd ON fd.UserID = u.UserID
     WHERE (
           @SearchTerm IS NULL
           OR u.FullName LIKE N'%' + @SearchTerm + N'%'
           OR u.Email LIKE N'%' + @SearchTerm + N'%'
           OR u.Role LIKE N'%' + @SearchTerm + N'%'
           OR u.CityArea LIKE N'%' + @SearchTerm + N'%'
+          OR u.FarmerApprovalStatus LIKE N'%' + @SearchTerm + N'%'
           OR (u.IsActive = 1 AND 'Active' LIKE N'%' + @SearchTerm + N'%')
           OR (u.IsActive = 0 AND 'Inactive' LIKE N'%' + @SearchTerm + N'%')
       )
+      AND (@FarmerApprovalStatus IS NULL OR
+           (u.Role = 'Zameendar' AND u.FarmerApprovalStatus = @FarmerApprovalStatus))
     ORDER BY u.FullName
     OFFSET (@PageNumber - 1) * @PageSize ROWS
     FETCH NEXT @PageSize ROWS ONLY;
@@ -1933,28 +2063,28 @@ IF NOT EXISTS (
     SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager@mandi.com'
 )
     INSERT INTO dbo.Users
-        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+        (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
         ('Bilal NodeManager', 'manager@mandi.com', '1234', '03003333333',
-         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Model Town Hub');
+         'NodeManager', 'Lahore - Model Town Hub');
 
 IF NOT EXISTS (
     SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager2@mandi.com'
 )
     INSERT INTO dbo.Users
-        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+        (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
         ('Johar Town Manager', 'manager2@mandi.com', '1234', '03110000002',
-         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Johar Town Hub');
+         'NodeManager', 'Lahore - Johar Town Hub');
 
 IF NOT EXISTS (
     SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager3@mandi.com'
 )
     INSERT INTO dbo.Users
-        (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea)
+        (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
         ('Faisal Town Manager', 'manager3@mandi.com', '1234', '03110000003',
-         'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Faisal Town');
+         'NodeManager', 'Lahore - Faisal Town');
 
 SELECT @ModelTownManagerID = UserID
 FROM dbo.Users
@@ -2240,4 +2370,46 @@ IF NOT EXISTS (
     CREATE UNIQUE INDEX UX_CityNodes_ActiveManager
         ON dbo.CityNodes (ManagerID)
         WHERE IsActive = 1 AND ManagerID IS NOT NULL;
+GO
+
+DECLARE @SecurityQuestionDefault sysname;
+SELECT @SecurityQuestionDefault = dc.name
+FROM sys.default_constraints dc
+JOIN sys.columns c
+  ON c.object_id = dc.parent_object_id
+ AND c.column_id = dc.parent_column_id
+WHERE dc.parent_object_id = OBJECT_ID('dbo.Users')
+  AND c.name = 'SecurityQuestion';
+
+IF @SecurityQuestionDefault IS NOT NULL
+BEGIN
+    DECLARE @DropSecurityQuestionDefaultSql NVARCHAR(MAX);
+    SET @DropSecurityQuestionDefaultSql =
+        N'ALTER TABLE dbo.Users DROP CONSTRAINT ' + QUOTENAME(@SecurityQuestionDefault) + N';';
+    EXEC sys.sp_executesql @DropSecurityQuestionDefaultSql;
+END;
+
+IF COL_LENGTH('dbo.Users', 'SecurityQuestion') IS NOT NULL
+    ALTER TABLE dbo.Users DROP COLUMN SecurityQuestion;
+GO
+
+DECLARE @SecurityAnswerDefault sysname;
+SELECT @SecurityAnswerDefault = dc.name
+FROM sys.default_constraints dc
+JOIN sys.columns c
+  ON c.object_id = dc.parent_object_id
+ AND c.column_id = dc.parent_column_id
+WHERE dc.parent_object_id = OBJECT_ID('dbo.Users')
+  AND c.name = 'SecurityAnswer';
+
+IF @SecurityAnswerDefault IS NOT NULL
+BEGIN
+    DECLARE @DropSecurityAnswerDefaultSql NVARCHAR(MAX);
+    SET @DropSecurityAnswerDefaultSql =
+        N'ALTER TABLE dbo.Users DROP CONSTRAINT ' + QUOTENAME(@SecurityAnswerDefault) + N';';
+    EXEC sys.sp_executesql @DropSecurityAnswerDefaultSql;
+END;
+
+IF COL_LENGTH('dbo.Users', 'SecurityAnswer') IS NOT NULL
+    ALTER TABLE dbo.Users DROP COLUMN SecurityAnswer;
 GO

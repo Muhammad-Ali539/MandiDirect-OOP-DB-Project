@@ -24,6 +24,9 @@ namespace MandiDirect.Models
     public class Zameendar : User
     {
         public Zameendar() { Role = "Zameendar"; }
+        public string FarmLocation { get; set; } = "";
+        public string ProduceTypes { get; set; } = "";
+        public int YearsFarmingExperience { get; set; }
         public override string GetHomePage() => "/Mandi/Dashboard";
     }
 

@@ -321,6 +321,19 @@ namespace MandiDirect.Controllers
         }
 
         [HttpGet]
+        public IActionResult FarmerApprovals(string? search = null, int page = 1)
+        {
+            var accessError = RequireAdmin();
+            if (accessError != null) return accessError;
+            LoadPage("FarmerApprovals");
+            DataTable users = _db.GetManagedUsers(search, Math.Max(1, page), "Pending");
+            ViewBag.Users = users;
+            ViewBag.FarmerApprovalQueue = true;
+            SetPageData(users, search, Math.Max(1, page));
+            return View("Users");
+        }
+
+        [HttpGet]
         public IActionResult AddUser()
         {
             var accessError = RequireAdmin();
@@ -431,6 +444,33 @@ namespace MandiDirect.Controllers
                 TempData["Error"] = ex.Message;
             }
             return RedirectToAction("Users");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult ReviewFarmerRegistration(int id, bool? approve)
+        {
+            var accessError = RequireAdmin();
+            if (accessError != null) return accessError;
+            if (id <= 0 || !approve.HasValue)
+            {
+                TempData["Error"] = "Select a farmer request and choose approve or reject.";
+                return RedirectToAction("FarmerApprovals");
+            }
+
+            try
+            {
+                _db.ReviewFarmerRegistration(id, approve.Value);
+                TempData["Success"] = approve.Value
+                    ? "Farmer registration approved. The account can now sign in."
+                    : "Farmer registration rejected.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+
+            return RedirectToAction("FarmerApprovals");
         }
 
         private bool IsValidUser(ManagedUserForm form, bool requirePassword)

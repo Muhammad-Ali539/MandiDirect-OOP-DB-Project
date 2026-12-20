@@ -1,0 +1,5 @@
+To: asad@mand.com
+Subject: MandiDirect Password Reset Code
+
+Your MandiDirect password reset code is: 211717
+This code expires in 10 minutes. If you did not ask for it, ignore this email.

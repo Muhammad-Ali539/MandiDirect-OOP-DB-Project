@@ -6,44 +6,106 @@
     string search = ViewBag.Search as string ?? "";
     int currentPage = ViewBag.PageNumber ?? 1;
     int totalPages = ViewBag.TotalPages ?? 1;
+    bool farmerApprovalQueue = ViewBag.FarmerApprovalQueue == true;
+    string listAction = farmerApprovalQueue ? "FarmerApprovals" : "Users";
 }
 
 <div class="page-header">
-    <h1 class="page-title">Manage Users</h1>
-    <p class="page-subtitle">Update user details and switch accounts on or off.</p>
-    <a href="/AdminManage/AddUser" class="btn-green">Add user</a>
+    <h1 class="page-title">@(farmerApprovalQueue ? "Farmer Registration Requests" : "Manage Users")</h1>
+    <p class="page-subtitle">@(farmerApprovalQueue
+        ? "Review farmer details and approve or reject each registration."
+        : "Update user details and switch accounts on or off.")</p>
+    @if (farmerApprovalQueue)
+    {
+        <a href="/AdminManage/Users" class="btn-green">Manage users</a>
+    }
+    else
+    {
+        <a href="/AdminManage/AddUser" class="btn-green">Add user</a>
+        <a href="/AdminManage/FarmerApprovals" class="btn-green">Farmer approvals</a>
+    }
 </div>
 
 <div class="panel-card">
-    <form method="get" action="/AdminManage/Users" class="search-form">
+    <form method="get" action="/AdminManage/@listAction" class="search-form">
         <input type="search" name="search" value="@search" maxlength="120" class="input-control" placeholder="Search name, email, role or hub" />
         <button type="submit" class="btn-green">Search</button>
     </form>
     @if (users.Rows.Count == 0)
     {
-        <p class="empty-state">No users match your search.</p>
+        <p class="empty-state">@(farmerApprovalQueue ? "No farmer registration requests are waiting for review." : "No users match your search.")</p>
     }
     else
     {
         <div class="table-scroll">
             <table class="data-table">
                 <thead>
-                    <tr><th>Name</th><th>Email</th><th>Role</th><th>Hub</th><th>Status</th><th>Actions</th></tr>
+                    <tr><th>Name</th><th>Email</th><th>Role</th><th>Hub</th><th>Farmer details</th><th>Status</th><th>Actions</th></tr>
                 </thead>
                 <tbody>
                     @foreach (DataRow user in users.Rows)
                     {
                         int userId = Convert.ToInt32(user["UserID"]);
                         bool active = Convert.ToBoolean(user["IsActive"]);
+                        string role = user["Role"].ToString() ?? "";
+                        string approvalStatus = user["FarmerApprovalStatus"].ToString() ?? "Approved";
+                        bool pendingFarmer = role == "Zameendar" && approvalStatus == "Pending";
+                        string statusLabel = pendingFarmer
+                            ? "Pending approval"
+                            : role == "Zameendar" && approvalStatus == "Rejected"
+                                ? "Rejected"
+                                : active ? "Active" : "Inactive";
+                        string statusClass = pendingFarmer
+                            ? "status-pending"
+                            : role == "Zameendar" && approvalStatus == "Rejected"
+                                ? "status-cancelled"
+                                : active ? "status-approved" : "status-cancelled";
+                        string farmLocation = user["FarmLocation"] is DBNull ? "-" : user["FarmLocation"].ToString() ?? "-";
+                        string produceTypes = user["ProduceTypes"] is DBNull ? "-" : user["ProduceTypes"].ToString() ?? "-";
+                        string farmingExperience = user["YearsFarmingExperience"] is DBNull
+                            ? "-"
+                            : $"{user["YearsFarmingExperience"]} years";
                         <tr>
                             <td>@user["FullName"]</td>
                             <td>@user["Email"]</td>
-                            <td>@user["Role"]</td>
+                            <td>@role</td>
                             <td>@user["CityArea"]</td>
-                            <td><span class="status-badge @(active ? "status-approved" : "status-cancelled")">@(active ? "Active" : "Inactive")</span></td>
+                            <td>
+                                @if (role == "Zameendar")
+                                {
+                                    <span>@farmLocation<br />@produceTypes<br />@farmingExperience</span>
+                                }
+                                else
+                                {
+                                    <span>-</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="status-badge @statusClass">@statusLabel</span>
+                            </td>
                             <td>
                                 <a href="/AdminManage/EditUser?id=@userId" class="btn-green">Edit</a>
-                                @if (active && userId == currentUserId)
+                                @if (pendingFarmer)
+                                {
+                                    <form method="post" action="/AdminManage/ReviewFarmerRegistration" style="display:inline;">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@userId" />
+                                        <input type="hidden" name="approve" value="true" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:#15803d;">Approve</button>
+                                    </form>
+                                    <form method="post" action="/AdminManage/ReviewFarmerRegistration" style="display:inline;"
+                                          onsubmit="return confirm('Reject this farmer registration?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@userId" />
+                                        <input type="hidden" name="approve" value="false" />
+                                        <button type="submit" class="btn-primary" style="width:auto;background:#dc2626;">Reject</button>
+                                    </form>
+                                }
+                                else if (role == "Zameendar" && approvalStatus == "Rejected")
+                                {
+                                    <span>Registration rejected</span>
+                                }
+                                else if (active && userId == currentUserId)
                                 {
                                     <span>Your account</span>
                                 }
@@ -69,9 +131,9 @@
     @if (totalPages > 1)
     {
         <div class="pagination-controls">
-            @if (currentPage > 1) { <a class="btn-green" href="/AdminManage/Users?search=@search&amp;page=@(currentPage - 1)">Previous</a> }
+            @if (currentPage > 1) { <a class="btn-green" href="/AdminManage/@listAction?search=@search&amp;page=@(currentPage - 1)">Previous</a> }
             <span>Page @currentPage of @totalPages</span>
-            @if (currentPage < totalPages) { <a class="btn-green" href="/AdminManage/Users?search=@search&amp;page=@(currentPage + 1)">Next</a> }
+            @if (currentPage < totalPages) { <a class="btn-green" href="/AdminManage/@listAction?search=@search&amp;page=@(currentPage + 1)">Next</a> }
         </div>
     }
 </div>

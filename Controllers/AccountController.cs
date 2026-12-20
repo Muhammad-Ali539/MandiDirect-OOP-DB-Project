@@ -66,15 +66,16 @@ namespace MandiDirect.Controllers
             string phone,
             string email,
             string password,
-            string securityQuestion,
-            string securityAnswer,
             string role,
-            string cityArea)
+            string cityArea,
+            string? farmLocation,
+            string? produceTypes,
+            string? yearsFarmingExperience)
         {
-            LoadRegistrationData(cityArea, email);
+            LoadRegistrationData(cityArea, email, role, farmLocation, produceTypes, yearsFarmingExperience);
             if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(phone) ||
                 string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password) ||
-                string.IsNullOrWhiteSpace(securityAnswer) || string.IsNullOrWhiteSpace(cityArea))
+                string.IsNullOrWhiteSpace(cityArea))
             {
                 ViewBag.Error = "All registration fields are required.";
                 return View();
@@ -83,6 +84,16 @@ namespace MandiDirect.Controllers
             if (password.Length < 6)
             {
                 ViewBag.Error = "Password must be at least 6 characters.";
+                return View();
+            }
+
+            int yearsOfExperience = 0;
+            if (role == "Zameendar" &&
+                (string.IsNullOrWhiteSpace(farmLocation) || farmLocation.Trim().Length > 150 ||
+                 string.IsNullOrWhiteSpace(produceTypes) || produceTypes.Trim().Length > 500 ||
+                 !int.TryParse(yearsFarmingExperience, out yearsOfExperience) || yearsOfExperience < 0))
+            {
+                ViewBag.Error = "Enter a farm location, produce types, and zero or more years of farming experience.";
                 return View();
             }
 
@@ -107,8 +118,18 @@ namespace MandiDirect.Controllers
                     return View();
                 }
 
-                _db.RegisterUser(fullName, email, password, phone, role, securityQuestion, securityAnswer, cityArea);
-                TempData["Success"] = "Account created successfully! Please sign in.";
+                Zameendar? farmerDetails = role == "Zameendar"
+                    ? new Zameendar
+                    {
+                        FarmLocation = farmLocation!.Trim(),
+                        ProduceTypes = produceTypes!.Trim(),
+                        YearsFarmingExperience = yearsOfExperience
+                    }
+                    : null;
+                _db.RegisterUser(fullName, email, password, phone, role, cityArea, farmerDetails);
+                TempData["Success"] = role == "Zameendar"
+                    ? "Farmer registration request sent to Admin. You can sign in after approval."
+                    : "Account created successfully! Please sign in.";
                 return RedirectToAction("Login");
             }
             catch (Exception ex)
@@ -123,11 +144,21 @@ namespace MandiDirect.Controllers
             }
         }
 
-        private void LoadRegistrationData(string? cityArea = null, string? email = null)
+        private void LoadRegistrationData(
+            string? cityArea = null,
+            string? email = null,
+            string? role = null,
+            string? farmLocation = null,
+            string? produceTypes = null,
+            string? yearsFarmingExperience = null)
         {
             ViewBag.CityNodes = _db.GetCityNodes();
             ViewBag.CityArea = cityArea ?? "";
             ViewBag.Email = email ?? "";
+            ViewBag.Role = role ?? "Customer";
+            ViewBag.FarmLocation = farmLocation ?? "";
+            ViewBag.ProduceTypes = produceTypes ?? "";
+            ViewBag.YearsFarmingExperience = yearsFarmingExperience ?? "";
         }
 
         [HttpGet]

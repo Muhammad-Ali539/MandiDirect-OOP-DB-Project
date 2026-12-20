@@ -4,6 +4,10 @@
     DataTable cityNodes = ViewBag.CityNodes as DataTable ?? new DataTable();
     string selectedCityArea = ViewBag.CityArea ?? "";
     string email = ViewBag.Email ?? "";
+    string selectedRole = ViewBag.Role ?? "Customer";
+    string farmLocation = ViewBag.FarmLocation ?? "";
+    string produceTypes = ViewBag.ProduceTypes ?? "";
+    string yearsFarmingExperience = ViewBag.YearsFarmingExperience ?? "";
 }
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
@@ -60,26 +64,12 @@
                 </div>
             </div>
 
-            <div class="form-group">
-                <label for="securityQuestion">Security Question</label>
-                <select id="securityQuestion" name="securityQuestion" class="input-control">
-                    <option value="What is your favorite city?">What is your favorite city?</option>
-                    <option value="What is your favorite fruit?">What is your favorite fruit?</option>
-                    <option value="What is your hometown or village?">What is your hometown or village?</option>
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="securityAnswer">Security Answer</label>
-                <input id="securityAnswer" type="text" name="securityAnswer" class="input-control" placeholder="Your answer" required />
-            </div>
-
             <div class="form-row-2">
                 <div class="form-group">
                     <label for="role">Account Role</label>
                     <select id="role" name="role" class="input-control">
-                        <option value="Customer">Customer</option>
-                        <option value="Zameendar">Zameendar (Farmer)</option>
+                        <option value="Customer" selected="@(selectedRole == "Customer" ? "selected" : null)">Customer</option>
+                        <option value="Zameendar" selected="@(selectedRole == "Zameendar" ? "selected" : null)">Zameendar (Farmer)</option>
                     </select>
                 </div>
 
@@ -97,6 +87,22 @@
                 </div>
             </div>
 
+            <div id="farmerRegistrationFields" @(selectedRole == "Zameendar" ? "" : "hidden")>
+                <h3>Farmer details</h3>
+                <div class="form-group">
+                    <label for="farmLocation">Farm Location (village/area)</label>
+                    <input id="farmLocation" name="farmLocation" type="text" maxlength="150" value="@farmLocation" class="input-control" />
+                </div>
+                <div class="form-group">
+                    <label for="produceTypes">Types of Produce Grown</label>
+                    <textarea id="produceTypes" name="produceTypes" maxlength="500" class="input-control">@produceTypes</textarea>
+                </div>
+                <div class="form-group">
+                    <label for="yearsFarmingExperience">Years of Farming Experience</label>
+                    <input id="yearsFarmingExperience" name="yearsFarmingExperience" type="number" min="0" value="@yearsFarmingExperience" class="input-control" />
+                </div>
+            </div>
+
             <button type="submit" class="btn-primary">Create Account</button>
         </form>
 
@@ -111,6 +117,8 @@
         (function () {
             const password = document.getElementById("password");
             const toggle = document.querySelector(".password-toggle");
+            const role = document.getElementById("role");
+            const farmerFields = document.getElementById("farmerRegistrationFields");
 
             toggle.addEventListener("click", function () {
                 const isVisible = password.type === "text";
@@ -118,6 +126,17 @@
                 toggle.textContent = isVisible ? "Show" : "Hide";
                 toggle.setAttribute("aria-pressed", String(!isVisible));
             });
+
+            function updateFarmerFields() {
+                const isFarmer = role.value === "Zameendar";
+                farmerFields.hidden = !isFarmer;
+                farmerFields.querySelectorAll("input, textarea").forEach(function (field) {
+                    field.required = isFarmer;
+                });
+            }
+
+            role.addEventListener("change", updateFarmerFields);
+            updateFarmerFields();
         })();
     </script>
 </body>

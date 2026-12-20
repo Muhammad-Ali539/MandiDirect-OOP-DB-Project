@@ -48,22 +48,25 @@ namespace MandiDirect.Data
         }
 
         public void RegisterUser(string fullName, string email, string password, string phone, string role,
-            string question, string answer, string cityArea)
+            string cityArea, Zameendar? farmerDetails)
         {
             using SqlConnection conn = OpenConn();
-            using SqlCommand cmd = new SqlCommand("sp_RegisterUser", conn);
+            using SqlCommand cmd = new SqlCommand("dbo.sp_RegisterUser", conn);
             cmd.CommandType = CommandType.StoredProcedure;
 
             string passwordHash = _passwordHasher.HashPassword(new User(), password);
-            cmd.Parameters.AddWithValue("@FullName", fullName.Trim());
-            cmd.Parameters.AddWithValue("@Email", email.Trim().ToLowerInvariant());
-            cmd.Parameters.AddWithValue("@Password", passwordHash);
-            cmd.Parameters.AddWithValue("@Phone", phone.Trim());
-            cmd.Parameters.AddWithValue("@Role", role);
-            cmd.Parameters.AddWithValue("@SecurityQuestion", question);
-            cmd.Parameters.AddWithValue("@SecurityAnswer", answer.Trim());
-            cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
-
+            cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
+            cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = email.Trim().ToLowerInvariant();
+            cmd.Parameters.Add("@Password", SqlDbType.NVarChar, 256).Value = passwordHash;
+            cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
+            cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 20).Value = role;
+            cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
+            cmd.Parameters.Add("@FarmLocation", SqlDbType.NVarChar, 150).Value =
+                farmerDetails == null ? DBNull.Value : farmerDetails.FarmLocation;
+            cmd.Parameters.Add("@ProduceTypes", SqlDbType.NVarChar, 500).Value =
+                farmerDetails == null ? DBNull.Value : farmerDetails.ProduceTypes;
+            cmd.Parameters.Add("@YearsFarmingExperience", SqlDbType.Int).Value =
+                farmerDetails == null ? DBNull.Value : farmerDetails.YearsFarmingExperience;
             cmd.ExecuteNonQuery();
         }
 
@@ -89,7 +92,10 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea, Password
-                           FROM Users WHERE Email = @Email AND IsActive = 1;";
+                           FROM Users
+                           WHERE Email = @Email
+                             AND IsActive = 1
+                             AND (Role <> 'Zameendar' OR FarmerApprovalStatus = 'Approved');";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
@@ -1064,12 +1070,31 @@ namespace MandiDirect.Data
             cmd.ExecuteNonQuery();
         }
 
-        public DataTable GetManagedUsers(string? searchTerm = null, int pageNumber = 1)
+        public DataTable GetManagedUsers(
+            string? searchTerm = null,
+            int pageNumber = 1,
+            string? farmerApprovalStatus = null)
         {
             return ExecuteStoredProcedureTable("dbo.sp_SearchManagedUsers",
                 SearchTermParameter(searchTerm),
                 new SqlParameter("@PageNumber", SqlDbType.Int) { Value = pageNumber },
-                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 });
+                new SqlParameter("@PageSize", SqlDbType.Int) { Value = 20 },
+                new SqlParameter("@FarmerApprovalStatus", SqlDbType.NVarChar, 20)
+                {
+                    Value = string.IsNullOrWhiteSpace(farmerApprovalStatus)
+                        ? DBNull.Value
+                        : farmerApprovalStatus.Trim()
+                });
+        }
+
+        public void ReviewFarmerRegistration(int userId, bool approve)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand("dbo.sp_ReviewFarmerRegistration", conn);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            cmd.Parameters.Add("@Approve", SqlDbType.Bit).Value = approve;
+            cmd.ExecuteNonQuery();
         }
 
         public DataRow? GetManagedUser(int userId)
