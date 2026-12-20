@@ -59,6 +59,9 @@ else
     <div class="produce-grid">
         @foreach (DataRow r in produce.Rows)
         {
+            decimal availableKg = Convert.ToDecimal(r["AvailableKg"]);
+            bool outOfStock = availableKg <= 0;
+
             <div class="produce-card">
                 <img src="@r["ImageUrl"]" alt="@r["ProduceName"]" class="produce-img" />
                 <div class="produce-body">
@@ -70,6 +73,10 @@ else
                     </div>
                     <div style="font-size:12px; color:#6b7280; margin-bottom:12px;">
                         Available Stock: <strong>@r["AvailableKg"] Kg</strong>
+                        @if (outOfStock)
+                        {
+                            <strong style="color:#b45309;">Out of stock</strong>
+                        }
                     </div>
 
                     <form method="post" action="/Mandi/PlaceOrder">
@@ -78,14 +85,14 @@ else
                         <input type="hidden" name="produceId" value="@r["ProduceID"]" />
 
                         <div style="display:flex; gap:8px; margin-bottom:10px;">
-                            <input type="number" step="0.5" min="0.5" max="@r["AvailableKg"]" name="qtyKg" value="1" class="input-control" style="width:85px;" required />
-                            <select name="paymentMethod" class="input-control">
+                            <input type="number" step="0.5" min="0.5" max="@r["AvailableKg"]" name="qtyKg" value="1" class="input-control" style="width:85px;" required disabled="@outOfStock" />
+                            <select name="paymentMethod" class="input-control" disabled="@outOfStock">
                                 <option value="Card">Demo Card Payment</option>
                                 <option value="MobileWallet">Demo Mobile Wallet</option>
                             </select>
                         </div>
 
-                        <button type="submit" class="btn-primary">Order &amp; Generate Receipt</button>
+                        <button type="submit" class="btn-primary" disabled="@outOfStock">Order &amp; Generate Receipt</button>
                     </form>
                 </div>
             </div>

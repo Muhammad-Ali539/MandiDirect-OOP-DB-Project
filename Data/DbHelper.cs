@@ -167,12 +167,12 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, p.Description, c.CategoryName,
-                                  pp.RetailPricePerKg, ni.AvailableKg
-                           FROM NodeInventory ni
-                           JOIN Produce p ON ni.ProduceID = p.ProduceID
+                                  pp.RetailPricePerKg, ISNULL(ni.AvailableKg, 0) AS AvailableKg
+                           FROM Produce p
                            JOIN Categories c ON p.CategoryID = c.CategoryID
                            JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
-                           WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0 AND p.IsActive = 1";
+                           LEFT JOIN NodeInventory ni ON ni.ProduceID = p.ProduceID AND ni.NodeID = @NodeID
+                           WHERE p.IsActive = 1";
 
             if (categoryId > 0) sql += " AND p.CategoryID = @CategoryID";
 
@@ -190,13 +190,12 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             string sql = @"SELECT p.ProduceID, p.ProduceName, p.ImageUrl, p.Description, c.CategoryName,
-                                  pp.RetailPricePerKg, ni.AvailableKg
-                           FROM NodeInventory ni
-                           JOIN Produce p ON ni.ProduceID = p.ProduceID
+                                  pp.RetailPricePerKg, ISNULL(ni.AvailableKg, 0) AS AvailableKg
+                           FROM Produce p
                            JOIN Categories c ON p.CategoryID = c.CategoryID
                            JOIN ProducePrices pp ON p.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
-                           WHERE ni.NodeID = @NodeID AND ni.AvailableKg > 0
-                             AND p.IsActive = 1
+                           LEFT JOIN NodeInventory ni ON ni.ProduceID = p.ProduceID AND ni.NodeID = @NodeID
+                           WHERE p.IsActive = 1
                              AND (p.ProduceName LIKE @Kw OR c.CategoryName LIKE @Kw);";
 
             using SqlCommand cmd = new SqlCommand(sql, conn);

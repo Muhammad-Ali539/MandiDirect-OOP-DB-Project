@@ -299,9 +299,30 @@ BEGIN
         RETURN;
     END;
 
-    INSERT INTO dbo.CityNodes (CityName, AreaName, ManagerID, OpenTime, CloseTime, DaysOpen)
-    VALUES (LTRIM(RTRIM(@CityName)), LTRIM(RTRIM(@AreaName)), @ManagerID,
-            @OpenTime, @CloseTime, LTRIM(RTRIM(@DaysOpen)));
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        INSERT INTO dbo.CityNodes (CityName, AreaName, ManagerID, OpenTime, CloseTime, DaysOpen)
+        VALUES (LTRIM(RTRIM(@CityName)), LTRIM(RTRIM(@AreaName)), @ManagerID,
+                @OpenTime, @CloseTime, LTRIM(RTRIM(@DaysOpen)));
+
+        DECLARE @NewNodeID INT = CONVERT(INT, SCOPE_IDENTITY());
+
+        INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+        SELECT @NewNodeID, p.ProduceID, 0
+        FROM dbo.Produce p
+        WHERE p.IsActive = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.NodeInventory ni
+              WHERE ni.NodeID = @NewNodeID AND ni.ProduceID = p.ProduceID
+          );
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -449,7 +470,13 @@ BEGIN
         VALUES (@ProduceID, @FarmPricePerKg, @RetailPricePerKg, 1);
 
         INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
-        SELECT NodeID, @ProduceID, 0 FROM dbo.CityNodes;
+        SELECT n.NodeID, @ProduceID, 0
+        FROM dbo.CityNodes n
+        WHERE n.IsActive = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.NodeInventory ni
+              WHERE ni.NodeID = n.NodeID AND ni.ProduceID = @ProduceID
+          );
 
         COMMIT TRANSACTION;
     END TRY
@@ -779,7 +806,13 @@ BEGIN
             VALUES (@NewProduceID, @FarmPricePerKg, @RetailPricePerKg, 1);
 
             INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
-            SELECT NodeID, @NewProduceID, 0 FROM dbo.CityNodes;
+            SELECT n.NodeID, @NewProduceID, 0
+            FROM dbo.CityNodes n
+            WHERE n.IsActive = 1
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.NodeInventory ni
+                  WHERE ni.NodeID = n.NodeID AND ni.ProduceID = @NewProduceID
+              );
         END;
 
         UPDATE dbo.ProductRequests
@@ -999,6 +1032,138 @@ BEGIN
         RETURN;
     END;
 END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_DeductStock
+ON dbo.OrderItems
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        EXEC sys.sp_set_session_context
+            @key = N'MandiDirect_OrderStockUpdate',
+            @value = 1;
+
+        UPDATE ni
+        SET ni.AvailableKg = ni.AvailableKg - i.QuantityKg
+        FROM dbo.NodeInventory ni
+        JOIN dbo.Orders o ON o.NodeID = ni.NodeID
+        JOIN inserted i ON i.OrderID = o.OrderID AND i.ProduceID = ni.ProduceID;
+
+        EXEC sys.sp_set_session_context
+            @key = N'MandiDirect_OrderStockUpdate',
+            @value = NULL;
+    END TRY
+    BEGIN CATCH
+        EXEC sys.sp_set_session_context
+            @key = N'MandiDirect_OrderStockUpdate',
+            @value = NULL;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_LowStockAlert
+ON dbo.NodeInventory
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO dbo.InventoryAlerts (NodeID, ProduceID, Message)
+    SELECT i.NodeID,
+           i.ProduceID,
+           'Low stock at Node #' + CAST(i.NodeID AS VARCHAR(10)) + ': '
+               + CAST(i.AvailableKg AS VARCHAR(20)) + ' Kg remaining'
+    FROM inserted i
+    JOIN deleted d ON d.InventoryID = i.InventoryID
+    WHERE i.AvailableKg <= 15
+      AND d.AvailableKg > 15
+      AND i.AvailableKg < d.AvailableKg
+      AND TRY_CONVERT(INT, SESSION_CONTEXT(N'MandiDirect_OrderStockUpdate')) = 1;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_PlaceOrder
+    @CustomerID INT,
+    @NodeID INT,
+    @ProduceID INT,
+    @QuantityKg DECIMAL(10, 2),
+    @PaymentMethod NVARCHAR(30),
+    @NewOrderID INT OUTPUT,
+    @GeneratedCode NVARCHAR(10) OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        IF @QuantityKg IS NULL OR @QuantityKg <= 0
+            RAISERROR('Order quantity must be greater than zero.', 16, 1);
+
+        BEGIN TRANSACTION;
+
+        DECLARE @Stock DECIMAL(10, 2);
+        DECLARE @Price DECIMAL(10, 2);
+        DECLARE @Total DECIMAL(10, 2);
+
+        SELECT @Stock = AvailableKg
+        FROM dbo.NodeInventory WITH (UPDLOCK, HOLDLOCK)
+        WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
+
+        IF @Stock IS NULL OR @Stock < @QuantityKg
+            RAISERROR('Not enough stock available at this city node.', 16, 1);
+
+        SELECT @Price = RetailPricePerKg
+        FROM dbo.ProducePrices
+        WHERE ProduceID = @ProduceID AND IsCurrent = 1;
+
+        SET @Total = @Price * @QuantityKg;
+        SET @GeneratedCode = UPPER(LEFT(REPLACE(CAST(NEWID() AS VARCHAR(36)), '-', ''), 6));
+
+        INSERT INTO dbo.Orders (CustomerID, NodeID, TotalAmount)
+        VALUES (@CustomerID, @NodeID, @Total);
+        SET @NewOrderID = CONVERT(INT, SCOPE_IDENTITY());
+
+        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice)
+        VALUES (@NewOrderID, @ProduceID, @QuantityKg, @Price);
+
+        INSERT INTO dbo.Payments (OrderID, AmountPaid, PaymentMethod)
+        VALUES (@NewOrderID, @Total, @PaymentMethod);
+
+        INSERT INTO dbo.Deliveries (OrderID, ReceiptCode, PickupStatus)
+        VALUES (@NewOrderID, @GeneratedCode, 'ReadyForPickup');
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BackfillNodeInventory
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO dbo.NodeInventory (NodeID, ProduceID, AvailableKg)
+    SELECT n.NodeID, p.ProduceID, 0
+    FROM dbo.CityNodes n
+    CROSS JOIN dbo.Produce p
+    WHERE n.IsActive = 1
+      AND p.IsActive = 1
+      AND NOT EXISTS (
+          SELECT 1
+          FROM dbo.NodeInventory ni
+          WHERE ni.NodeID = n.NodeID AND ni.ProduceID = p.ProduceID
+      );
+END;
+GO
+
+EXEC dbo.sp_BackfillNodeInventory;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_AddDemoOrder
