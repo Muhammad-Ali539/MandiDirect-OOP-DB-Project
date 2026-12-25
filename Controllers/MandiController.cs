@@ -4,21 +4,32 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MandiDirect.Data;
 using MandiDirect.Models;
+using MandiDirect.Services;
 
 namespace MandiDirect.Controllers
 {
     public class MandiController : Controller
     {
         private readonly DbHelper _db;
+        private readonly ILogger<MandiController> _logger;
 
-        public MandiController(DbHelper db)
+        public MandiController(DbHelper db, ILogger<MandiController> logger)
         {
             _db = db;
+            _logger = logger;
         }
 
         private bool IsLoggedIn()
         {
-            return HttpContext.Session.GetInt32("UserId") != null;
+            int? userId = HttpContext.Session.GetInt32("UserId");
+            if (userId == null)
+                return false;
+
+            if (_db.IsUserActive(userId.Value))
+                return true;
+
+            HttpContext.Session.Clear();
+            return false;
         }
 
         private bool HasRole(params string[] roles)
@@ -86,8 +97,6 @@ namespace MandiDirect.Controllers
             int userId = HttpContext.Session.GetInt32("UserId") ?? 0;
             string role = HttpContext.Session.GetString("UserRole") ?? "";
 
-            ViewBag.ProfitKpi = _db.GetProfitKpi();
-            ViewBag.NodeSales = _db.GetNodeSalesKpi();
             ViewBag.CustomerOrders = _db.GetCustomerOrders(userId);
             ViewBag.Batches = role == "Zameendar"
                 ? _db.SearchFarmerBatches(userId, null, 1)
@@ -98,6 +107,8 @@ namespace MandiDirect.Controllers
                 ViewBag.LatestOrder = _db.GetLatestCustomerOrder(userId);
             if (role == "Admin")
             {
+                ViewBag.ProfitKpi = _db.GetProfitKpi();
+                ViewBag.NodeSales = _db.GetNodeSalesKpi();
                 ViewBag.AdminStats = _db.GetAdminDashboardCounts();
                 ViewBag.LowStockAlerts = _db.GetNewestOpenLowStockAlerts();
             }
@@ -208,7 +219,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
                 return RedirectToAction("Shop", new { nodeId });
             }
         }
@@ -262,7 +274,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("MyOrders");
         }
@@ -328,7 +341,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("ProductRequests");
         }
@@ -353,7 +367,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("ProductRequests");
         }
@@ -388,7 +403,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("AdminProductRequests");
         }
@@ -423,7 +439,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("SupplyBatches");
         }
@@ -448,7 +465,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("SupplyBatches");
         }
@@ -504,7 +522,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("NodeOperations");
         }
@@ -528,7 +547,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("NodeOperations");
         }
@@ -567,7 +587,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("AdminReports");
         }
@@ -590,16 +611,27 @@ namespace MandiDirect.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult SendMessage(int receiverId, string subject, string messageText)
         {
-            if (!IsLoggedIn()) return RedirectToAction("Login", "Account");
-            if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(messageText))
+            if (!IsLoggedIn())
+                return RedirectToAction("Login", "Account");
+
+            if (string.IsNullOrWhiteSpace(subject) || subject.Length > 100
+                || string.IsNullOrWhiteSpace(messageText) || messageText.Length > 500)
             {
-                TempData["Error"] = "Subject and message are required.";
+                TempData["Error"] = "Subject and message are required (subject up to 100 characters, message up to 500 characters).";
                 return RedirectToAction("Messages");
             }
             int senderId = HttpContext.Session.GetInt32("UserId") ?? 0;
 
-            _db.SendMessage(senderId, receiverId, subject, messageText);
-            TempData["Success"] = "Message sent!";
+            try
+            {
+                _db.SendMessage(senderId, receiverId, subject, messageText);
+                TempData["Success"] = "Message sent!";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
+            }
             return RedirectToAction("Messages");
         }
 
@@ -668,7 +700,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Notifications");
         }

@@ -156,6 +156,10 @@
         async function refreshNotificationCount() {
             try {
                 const response = await fetch("/Mandi/UnreadNotificationCount", { cache: "no-store" });
+                if (response.status === 401) {
+                    window.location.assign("/Account/Login");
+                    return;
+                }
                 if (!response.ok) {
                     throw new Error(`Notification count request failed (${response.status}).`);
                 }

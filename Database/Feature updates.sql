@@ -13,6 +13,37 @@ GO
 ALTER TABLE dbo.Users ALTER COLUMN Password NVARCHAR(256) NOT NULL;
 GO
 
+IF COL_LENGTH('dbo.Users', 'FailedLoginAttempts') IS NULL
+    ALTER TABLE dbo.Users ADD FailedLoginAttempts INT NOT NULL
+        CONSTRAINT DF_Users_FailedLoginAttempts DEFAULT (0) WITH VALUES;
+GO
+
+IF COL_LENGTH('dbo.Users', 'LoginAttemptWindowStart') IS NULL
+    ALTER TABLE dbo.Users ADD LoginAttemptWindowStart DATETIME2(7) NULL;
+GO
+
+IF COL_LENGTH('dbo.Users', 'LoginLockoutEnd') IS NULL
+    ALTER TABLE dbo.Users ADD LoginLockoutEnd DATETIME2(7) NULL;
+GO
+
+DECLARE @DemoPasswordHash NVARCHAR(256) =
+    'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==';
+UPDATE dbo.Users
+SET Password = @DemoPasswordHash,
+    FailedLoginAttempts = 0,
+    LoginAttemptWindowStart = NULL,
+    LoginLockoutEnd = NULL
+WHERE LOWER(Email) IN (
+    'admin@mandi.com',
+    'farmer@mandi.com',
+    'manager@mandi.com',
+    'manager2@mandi.com',
+    'manager3@mandi.com',
+    'ali@mandi.com'
+)
+AND Password = N'1234';
+GO
+
 IF COL_LENGTH('dbo.Users', 'IsActive') IS NULL
     ALTER TABLE dbo.Users ADD IsActive BIT NOT NULL
         CONSTRAINT DF_Users_IsActive DEFAULT 1 WITH VALUES;
@@ -2058,6 +2089,8 @@ DECLARE @SpinachID INT;
 DECLARE @RootCategoryID INT;
 DECLARE @LeafyCategoryID INT;
 DECLARE @FruitCategoryID INT;
+DECLARE @DemoPasswordHash NVARCHAR(256) =
+    'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==';
 
 IF NOT EXISTS (
     SELECT 1 FROM dbo.Users WHERE LOWER(Email) = 'manager@mandi.com'
@@ -2065,7 +2098,7 @@ IF NOT EXISTS (
     INSERT INTO dbo.Users
         (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
-        ('Bilal NodeManager', 'manager@mandi.com', '1234', '03003333333',
+        ('Bilal NodeManager', 'manager@mandi.com', @DemoPasswordHash, '03003333333',
          'NodeManager', 'Lahore - Model Town Hub');
 
 IF NOT EXISTS (
@@ -2074,7 +2107,7 @@ IF NOT EXISTS (
     INSERT INTO dbo.Users
         (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
-        ('Johar Town Manager', 'manager2@mandi.com', '1234', '03110000002',
+        ('Johar Town Manager', 'manager2@mandi.com', @DemoPasswordHash, '03110000002',
          'NodeManager', 'Lahore - Johar Town Hub');
 
 IF NOT EXISTS (
@@ -2083,7 +2116,7 @@ IF NOT EXISTS (
     INSERT INTO dbo.Users
         (FullName, Email, Password, Phone, Role, CityArea)
     VALUES
-        ('Faisal Town Manager', 'manager3@mandi.com', '1234', '03110000003',
+        ('Faisal Town Manager', 'manager3@mandi.com', @DemoPasswordHash, '03110000003',
          'NodeManager', 'Lahore - Faisal Town');
 
 SELECT @ModelTownManagerID = UserID

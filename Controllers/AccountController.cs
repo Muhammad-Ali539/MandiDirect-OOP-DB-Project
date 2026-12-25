@@ -1,10 +1,10 @@
 using System;
-using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MandiDirect.Data;
 using MandiDirect.Models;
 using MandiDirect.Services;
+using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 
 namespace MandiDirect.Controllers
@@ -13,11 +13,16 @@ namespace MandiDirect.Controllers
     {
         private readonly DbHelper _db;
         private readonly PasswordResetService _passwordResetService;
+        private readonly ILogger<AccountController> _logger;
 
-        public AccountController(DbHelper db, PasswordResetService passwordResetService)
+        public AccountController(
+            DbHelper db,
+            PasswordResetService passwordResetService,
+            ILogger<AccountController> logger)
         {
             _db = db;
             _passwordResetService = passwordResetService;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -134,12 +139,13 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                bool emailExists = ex.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
-                    ex is SqlException sqlException && (sqlException.Number == 2601 || sqlException.Number == 2627);
+                bool emailExists = ex is BusinessRuleException businessRuleException
+                    && businessRuleException.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase);
                 ViewBag.EmailAlreadyExists = emailExists;
                 ViewBag.Error = emailExists
                     ? "This email address is already registered. Please sign in or use another email."
-                    : ex.Message;
+                    : ControllerErrorHandler.GetUserMessage(
+                        ex, _logger, ControllerContext.ActionDescriptor.ActionName);
                 return View();
             }
         }

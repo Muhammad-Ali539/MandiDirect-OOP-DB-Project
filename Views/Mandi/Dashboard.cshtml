@@ -10,7 +10,6 @@
     int batchCount = ((DataTable)(ViewBag.Batches ?? new DataTable())).Rows.Count;
     int unreadMessageCount = ViewBag.UnreadMessageCount ?? 0;
     DataRow? latestOrder = ViewBag.LatestOrder as DataRow;
-    var profit = ((decimal Revenue, decimal FarmCost, decimal NetProfit))ViewBag.ProfitKpi;
     DataTable adminStats = ViewBag.AdminStats as DataTable ?? new DataTable();
     DataTable nodeSales = ViewBag.NodeSales as DataTable ?? new DataTable();
     DataTable lowStockAlerts = ViewBag.LowStockAlerts as DataTable ?? new DataTable();
@@ -34,6 +33,7 @@
 
 @if (userRole == "Admin")
 {
+    var profit = ((decimal Revenue, decimal FarmCost, decimal NetProfit))ViewBag.ProfitKpi;
     DataRow stats = adminStats.Rows[0];
     <div class="stats-grid">
         <div class="stat-card">

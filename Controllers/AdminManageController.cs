@@ -5,21 +5,37 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MandiDirect.Data;
 using MandiDirect.Models;
+using MandiDirect.Services;
 
 namespace MandiDirect.Controllers
 {
     public class AdminManageController : Controller
     {
         private readonly DbHelper _db;
+        private readonly ILogger<AdminManageController> _logger;
 
-        public AdminManageController(DbHelper db)
+        public AdminManageController(DbHelper db, ILogger<AdminManageController> logger)
         {
             _db = db;
+            _logger = logger;
+        }
+
+        private bool IsLoggedIn()
+        {
+            int? userId = HttpContext.Session.GetInt32("UserId");
+            if (userId == null)
+                return false;
+
+            if (_db.IsUserActive(userId.Value))
+                return true;
+
+            HttpContext.Session.Clear();
+            return false;
         }
 
         private IActionResult? RequireAdmin()
         {
-            if (HttpContext.Session.GetInt32("UserId") == null)
+            if (!IsLoggedIn())
                 return RedirectToAction("Login", "Account");
 
             if (HttpContext.Session.GetString("UserRole") != "Admin")
@@ -118,7 +134,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Hubs");
         }
@@ -143,7 +160,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Hubs");
         }
@@ -161,7 +179,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Hubs");
         }
@@ -179,7 +198,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Hubs");
         }
@@ -255,7 +275,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Produce");
         }
@@ -273,7 +294,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Produce");
         }
@@ -291,7 +313,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Produce");
         }
@@ -392,7 +415,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Users");
         }
@@ -416,7 +440,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Users");
         }
@@ -441,7 +466,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Users");
         }
@@ -467,7 +493,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
 
             return RedirectToAction("FarmerApprovals");
@@ -544,7 +571,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Announcements");
         }
@@ -562,7 +590,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Announcements");
         }
@@ -582,7 +611,8 @@ namespace MandiDirect.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ControllerErrorHandler.GetUserMessage(
+                    ex, _logger, ControllerContext.ActionDescriptor.ActionName);
             }
             return RedirectToAction("Announcements");
         }

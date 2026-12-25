@@ -9,6 +9,7 @@ namespace MandiDirect.Data
 {
     public class DbHelper
     {
+        private const string GenericSqlErrorMessage = "Something went wrong, please try again.";
         private readonly string _connString;
         private readonly IPasswordHasher<User> _passwordHasher;
 
@@ -22,8 +23,75 @@ namespace MandiDirect.Data
         private SqlConnection OpenConn()
         {
             SqlConnection conn = new SqlConnection(_connString);
-            conn.Open();
+            try
+            {
+                conn.Open();
+            }
+            catch (SqlException exception)
+            {
+                conn.Dispose();
+                throw TranslateSqlException(exception);
+            }
             return conn;
+        }
+
+        private static T ExecuteSql<T>(Func<T> operation)
+        {
+            try
+            {
+                return operation();
+            }
+            catch (SqlException exception)
+            {
+                throw TranslateSqlException(exception);
+            }
+        }
+
+        private static void ExecuteSql(Action operation)
+        {
+            try
+            {
+                operation();
+            }
+            catch (SqlException exception)
+            {
+                throw TranslateSqlException(exception);
+            }
+        }
+
+        private static int ExecuteNonQuery(SqlCommand command) =>
+            ExecuteSql(() => command.ExecuteNonQuery());
+
+        private static object? ExecuteScalar(SqlCommand command) =>
+            ExecuteSql(() => command.ExecuteScalar());
+
+        private static SqlDataReader ExecuteReader(SqlCommand command) =>
+            ExecuteSql(() => command.ExecuteReader());
+
+        private static bool Read(SqlDataReader reader) =>
+            ExecuteSql(() => reader.Read());
+
+        private static void Fill(SqlDataAdapter adapter, DataTable table) =>
+            ExecuteSql(() => adapter.Fill(table));
+
+        private static SqlTransaction BeginTransaction(SqlConnection connection) =>
+            ExecuteSql(() => connection.BeginTransaction());
+
+        private static void Commit(SqlTransaction transaction) =>
+            ExecuteSql(() => transaction.Commit());
+
+        private static void Rollback(SqlTransaction transaction) =>
+            ExecuteSql(() => transaction.Rollback());
+
+        private static Exception TranslateSqlException(SqlException exception)
+        {
+            foreach (SqlError error in exception.Errors)
+            {
+                if (error.Number >= 50000)
+                    return new BusinessRuleException(error.Message, exception);
+            }
+
+            return new Exception(GenericSqlErrorMessage, exception);
         }
 
         private DataTable ExecuteStoredProcedureTable(string procedureName, params SqlParameter[] parameters)
@@ -35,7 +103,7 @@ namespace MandiDirect.Data
 
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -54,7 +122,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_RegisterUser", conn);
             cmd.CommandType = CommandType.StoredProcedure;
 
-            string passwordHash = _passwordHasher.HashPassword(new User(), password);
+            string passwordHash = _passwordHasher.HashPassword(new Customer(), password);
             cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
             cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = email.Trim().ToLowerInvariant();
             cmd.Parameters.Add("@Password", SqlDbType.NVarChar, 256).Value = passwordHash;
@@ -67,7 +135,7 @@ namespace MandiDirect.Data
                 farmerDetails == null ? DBNull.Value : farmerDetails.ProduceTypes;
             cmd.Parameters.Add("@YearsFarmingExperience", SqlDbType.Int).Value =
                 farmerDetails == null ? DBNull.Value : farmerDetails.YearsFarmingExperience;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public bool EmailExists(string email)
@@ -76,7 +144,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(
                 "SELECT COUNT(*) FROM Users WHERE LOWER(Email) = LOWER(@Email);", conn);
             cmd.Parameters.AddWithValue("@Email", email.Trim());
-            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            return Convert.ToInt32(ExecuteScalar(cmd)) > 0;
         }
 
         public bool IsValidCityArea(string cityArea)
@@ -85,13 +153,23 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(
                 "SELECT COUNT(*) FROM CityNodes WHERE CityName + ' - ' + AreaName = @CityArea;", conn);
             cmd.Parameters.AddWithValue("@CityArea", cityArea.Trim());
-            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            return Convert.ToInt32(ExecuteScalar(cmd)) > 0;
+        }
+
+        public bool IsUserActive(int userId)
+        {
+            using SqlConnection conn = OpenConn();
+            using SqlCommand cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM dbo.Users WHERE UserID = @UserID AND IsActive = 1;", conn);
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            return Convert.ToInt32(ExecuteScalar(cmd)) == 1;
         }
 
         public User? Login(string email, string password)
         {
             using SqlConnection conn = OpenConn();
-            string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea, Password
+            string sql = @"SELECT UserID, FullName, Email, Phone, Role, CityArea, Password,
+                                  LoginLockoutEnd
                            FROM Users
                            WHERE Email = @Email
                              AND IsActive = 1
@@ -102,9 +180,10 @@ namespace MandiDirect.Data
 
             User user;
             string storedPassword;
-            using (SqlDataReader r = cmd.ExecuteReader())
+            DateTime? lockoutEnd;
+            using (SqlDataReader r = ExecuteReader(cmd))
             {
-                if (!r.Read()) return null;
+                if (!Read(r)) return null;
 
                 string role = r["Role"].ToString() ?? "";
                 user = role switch
@@ -122,26 +201,81 @@ namespace MandiDirect.Data
                 user.Role = role;
                 user.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town";
                 storedPassword = r["Password"].ToString() ?? "";
+                lockoutEnd = r["LoginLockoutEnd"] == DBNull.Value
+                    ? null
+                    : Convert.ToDateTime(r["LoginLockoutEnd"]);
             }
+
+            if (lockoutEnd > DateTime.UtcNow)
+                return null;
 
             PasswordVerificationResult verification =
                 _passwordHasher.VerifyHashedPassword(user, storedPassword, password);
-            bool legacyPasswordMatch = verification == PasswordVerificationResult.Failed
-                && string.Equals(storedPassword, password, StringComparison.Ordinal);
-            if (verification == PasswordVerificationResult.Failed && !legacyPasswordMatch)
-                return null;
-
-            if (legacyPasswordMatch || verification == PasswordVerificationResult.SuccessRehashNeeded)
+            if (verification == PasswordVerificationResult.Failed)
             {
-                string upgradedHash = _passwordHasher.HashPassword(user, password);
-                using SqlCommand update = new SqlCommand(
-                    "UPDATE Users SET Password = @Password WHERE UserID = @UserID;", conn);
-                update.Parameters.AddWithValue("@Password", upgradedHash);
-                update.Parameters.AddWithValue("@UserID", user.UserId);
-                update.ExecuteNonQuery();
+                RecordFailedLogin(conn, user.UserId);
+                return null;
             }
 
+            using SqlCommand update = new SqlCommand(
+                verification == PasswordVerificationResult.SuccessRehashNeeded
+                    ? @"UPDATE dbo.Users
+                        SET Password = @Password, FailedLoginAttempts = 0,
+                            LoginAttemptWindowStart = NULL, LoginLockoutEnd = NULL
+                        WHERE UserID = @UserID AND IsActive = 1;"
+                    : @"UPDATE dbo.Users
+                        SET FailedLoginAttempts = 0,
+                            LoginAttemptWindowStart = NULL, LoginLockoutEnd = NULL
+                        WHERE UserID = @UserID AND IsActive = 1;",
+                conn);
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                update.Parameters.Add("@Password", SqlDbType.NVarChar, 256).Value =
+                    _passwordHasher.HashPassword(user, password);
+            }
+            update.Parameters.Add("@UserID", SqlDbType.Int).Value = user.UserId;
+            if (ExecuteNonQuery(update) != 1)
+                return null;
+
             return user;
+        }
+
+        private static void RecordFailedLogin(SqlConnection conn, int userId)
+        {
+            const string sql = @"
+DECLARE @Now DATETIME2(7) = SYSUTCDATETIME();
+;WITH LoginAttempt AS
+(
+    SELECT UserID,
+           CASE
+               WHEN LoginAttemptWindowStart IS NULL
+                 OR LoginAttemptWindowStart <= DATEADD(MINUTE, -15, @Now)
+               THEN 1
+               ELSE FailedLoginAttempts + 1
+           END AS AttemptCount,
+           CASE
+               WHEN LoginAttemptWindowStart IS NULL
+                 OR LoginAttemptWindowStart <= DATEADD(MINUTE, -15, @Now)
+               THEN @Now
+               ELSE LoginAttemptWindowStart
+           END AS WindowStart
+    FROM dbo.Users WITH (UPDLOCK, ROWLOCK)
+    WHERE UserID = @UserID
+      AND IsActive = 1
+      AND (LoginLockoutEnd IS NULL OR LoginLockoutEnd <= @Now)
+)
+UPDATE u
+SET FailedLoginAttempts = a.AttemptCount,
+    LoginAttemptWindowStart = a.WindowStart,
+    LoginLockoutEnd = CASE
+        WHEN a.AttemptCount >= 5 THEN DATEADD(MINUTE, 15, @Now)
+        ELSE NULL
+    END
+FROM dbo.Users u
+JOIN LoginAttempt a ON a.UserID = u.UserID;";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            ExecuteNonQuery(cmd);
         }
 
         public void UpdateProfile(int userId, string fullName, string phone, string cityArea)
@@ -153,7 +287,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
             cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
             cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public int CreatePasswordResetCode(string email, string codeHash, string codeSalt)
@@ -169,7 +303,7 @@ namespace MandiDirect.Data
             result.Direction = ParameterDirection.Output;
             cmd.Parameters.Add(result);
 
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
             return Convert.ToInt32(result.Value);
         }
 
@@ -186,7 +320,7 @@ namespace MandiDirect.Data
             result.Direction = ParameterDirection.Output;
             cmd.Parameters.Add(result);
 
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
             return Convert.ToInt32(result.Value);
         }
 
@@ -209,7 +343,7 @@ namespace MandiDirect.Data
 
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -231,7 +365,7 @@ namespace MandiDirect.Data
 
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -241,7 +375,7 @@ namespace MandiDirect.Data
             using SqlDataAdapter da = new SqlDataAdapter(
                 "SELECT CategoryID, CategoryName FROM Categories ORDER BY CategoryName;", conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -251,7 +385,7 @@ namespace MandiDirect.Data
             string sql = "SELECT ProduceID, ProduceName FROM Produce WHERE IsActive = 1 ORDER BY ProduceName;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -265,7 +399,7 @@ namespace MandiDirect.Data
                            FROM CityNodes WHERE IsActive = 1 ORDER BY NodeID;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -275,7 +409,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(
                 "SELECT COUNT(*) FROM ProductRequests WHERE FarmerID = @FarmerID AND Status = 'Pending';", conn);
             cmd.Parameters.AddWithValue("@FarmerID", farmerId);
-            return Convert.ToInt32(cmd.ExecuteScalar());
+            return Convert.ToInt32(ExecuteScalar(cmd));
         }
 
         public int GetPendingAdminProductRequestCount()
@@ -283,7 +417,7 @@ namespace MandiDirect.Data
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand(
                 "SELECT COUNT(*) FROM ProductRequests WHERE Status = 'Pending';", conn);
-            return Convert.ToInt32(cmd.ExecuteScalar());
+            return Convert.ToInt32(ExecuteScalar(cmd));
         }
 
         public DataTable GetProductRequests(int farmerId, bool isAdmin)
@@ -303,7 +437,7 @@ namespace MandiDirect.Data
                 cmd.Parameters.AddWithValue("@FarmerID", farmerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -324,7 +458,7 @@ namespace MandiDirect.Data
             cmd.Parameters["@FarmPricePerKg"].Scale = 2;
             cmd.Parameters["@RetailPricePerKg"].Precision = 10;
             cmd.Parameters["@RetailPricePerKg"].Scale = 2;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void CancelProductRequest(int requestId, int farmerId)
@@ -334,7 +468,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@RequestID", SqlDbType.Int).Value = requestId;
             cmd.Parameters.Add("@FarmerID", SqlDbType.Int).Value = farmerId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void ReviewProductRequest(int requestId, int adminId, bool approve, string adminNote)
@@ -346,7 +480,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@AdminID", SqlDbType.Int).Value = adminId;
             cmd.Parameters.Add("@Approve", SqlDbType.Bit).Value = approve;
             cmd.Parameters.Add("@AdminNote", SqlDbType.NVarChar, 300).Value = adminNote.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetAnnouncements(string role)
@@ -366,7 +500,7 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@Role", role);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -391,7 +525,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@UserID", userId);
             cmd.Parameters.AddWithValue("@Role", role);
-            return Convert.ToInt32(cmd.ExecuteScalar());
+            return Convert.ToInt32(ExecuteScalar(cmd));
         }
 
         public void MarkAnnouncementsRead(int userId, string role)
@@ -416,7 +550,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@UserID", userId);
             cmd.Parameters.AddWithValue("@Role", role);
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void CreateAnnouncement(int adminId, string title, string messageText, string audience)
@@ -428,7 +562,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@MessageText", SqlDbType.NVarChar, 1000).Value = messageText.Trim();
             cmd.Parameters.Add("@Audience", SqlDbType.NVarChar, 20).Value = audience;
             cmd.Parameters.Add("@CreatedBy", SqlDbType.Int).Value = adminId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public (int OrderId, string ReceiptCode) PlaceOrder(int customerId, int nodeId, int produceId, decimal qtyKg, string paymentMethod)
@@ -448,7 +582,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add(orderIdParam);
             cmd.Parameters.Add(codeParam);
 
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
             return (Convert.ToInt32(orderIdParam.Value), codeParam.Value?.ToString() ?? "");
         }
 
@@ -475,7 +609,7 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@CustomerID", customerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count > 0 ? dt.Rows[0] : null;
         }
 
@@ -496,7 +630,7 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@CustomerID", customerId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -553,7 +687,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@CustomerID", SqlDbType.Int).Value = customerId;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
         }
 
@@ -570,7 +704,7 @@ namespace MandiDirect.Data
         private void CancelOrderCore(int orderId, int? customerId)
         {
             using SqlConnection conn = OpenConn();
-            using SqlTransaction transaction = conn.BeginTransaction();
+            using SqlTransaction transaction = BeginTransaction(conn);
             try
             {
                 string statusSql = @"SELECT d.PickupStatus
@@ -584,12 +718,12 @@ namespace MandiDirect.Data
                 {
                     Value = customerId.HasValue ? (object)customerId.Value : DBNull.Value
                 });
-                string? status = statusCmd.ExecuteScalar()?.ToString();
+                string? status = ExecuteScalar(statusCmd)?.ToString();
 
                 if (status == null)
-                    throw new Exception("Order was not found.");
+                    throw new BusinessRuleException("Order was not found.");
                 if (status != "ReadyForPickup")
-                    throw new Exception("This order can no longer be cancelled.");
+                    throw new BusinessRuleException("This order can no longer be cancelled.");
 
                 string stockSql = @"SELECT o.NodeID, oi.ProduceID, oi.QuantityKg
                                     FROM Orders o
@@ -597,9 +731,9 @@ namespace MandiDirect.Data
                                     WHERE o.OrderID = @OrderID;";
                 using SqlCommand stockCmd = new SqlCommand(stockSql, conn, transaction);
                 stockCmd.Parameters.AddWithValue("@OrderID", orderId);
-                using SqlDataReader reader = stockCmd.ExecuteReader();
-                if (!reader.Read())
-                    throw new Exception("Order details were not found.");
+                using SqlDataReader reader = ExecuteReader(stockCmd);
+                if (!Read(reader))
+                    throw new BusinessRuleException("Order details were not found.");
 
                 int nodeId = Convert.ToInt32(reader["NodeID"]);
                 int produceId = Convert.ToInt32(reader["ProduceID"]);
@@ -614,7 +748,7 @@ namespace MandiDirect.Data
                     stockUpdate.Parameters.AddWithValue("@NodeID", nodeId);
                     stockUpdate.Parameters.AddWithValue("@ProduceID", produceId);
                     stockUpdate.Parameters.AddWithValue("@QuantityKg", quantityKg);
-                    stockUpdate.ExecuteNonQuery();
+                    ExecuteNonQuery(stockUpdate);
                 }
 
                 using (SqlCommand cancelCmd = new SqlCommand(
@@ -623,15 +757,15 @@ namespace MandiDirect.Data
                       WHERE OrderID = @OrderID AND PickupStatus = 'ReadyForPickup';", conn, transaction))
                 {
                     cancelCmd.Parameters.AddWithValue("@OrderID", orderId);
-                    if (cancelCmd.ExecuteNonQuery() != 1)
-                        throw new InvalidOperationException("The order status changed; refresh and try again.");
+                    if (ExecuteNonQuery(cancelCmd) != 1)
+                        throw new BusinessRuleException("The order status changed; refresh and try again.");
                 }
 
-                transaction.Commit();
+                Commit(transaction);
             }
             catch
             {
-                transaction.Rollback();
+                Rollback(transaction);
                 throw;
             }
         }
@@ -654,7 +788,7 @@ namespace MandiDirect.Data
             cmd.Parameters["@SuppliedKg"].Scale = 2;
             cmd.Parameters.Add("@HarvestDate", SqlDbType.Date).Value = harvestDate.Date;
             cmd.Parameters.Add("@ExpiryDate", SqlDbType.Date).Value = expiryDate.Date;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable SearchFarmerBatches(int farmerId, string? searchTerm, int pageNumber)
@@ -708,7 +842,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@ExpiryDate", SqlDbType.Date).Value = expiryDate.Date;
             SqlParameter batchesCreated = cmd.Parameters.Add("@BatchesCreated", SqlDbType.Int);
             batchesCreated.Direction = ParameterDirection.Output;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
             return Convert.ToInt32(batchesCreated.Value);
         }
 
@@ -719,7 +853,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@BatchID", SqlDbType.Int).Value = batchId;
             cmd.Parameters.Add("@ZameendarID", SqlDbType.Int).Value = zameendarId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void ApproveBatch(int batchId, int managerId)
@@ -729,7 +863,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.AddWithValue("@BatchID", batchId);
             cmd.Parameters.AddWithValue("@ManagerID", managerId);
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void VerifyReceipt(string receiptCode, int nodeId, int managerId)
@@ -740,7 +874,7 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@ReceiptCode", receiptCode.Trim().ToUpper());
             cmd.Parameters.AddWithValue("@NodeID", nodeId);
             cmd.Parameters.AddWithValue("@ManagerID", managerId);
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetNotifications()
@@ -755,7 +889,7 @@ namespace MandiDirect.Data
                            ORDER BY a.CreatedAt DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -763,7 +897,7 @@ namespace MandiDirect.Data
         {
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("UPDATE InventoryAlerts SET IsRead = 1 WHERE IsRead = 0;", conn);
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public int GetUnreadMessageCount(int userId)
@@ -772,7 +906,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(
                 "SELECT COUNT(*) FROM SupportMessages WHERE ReceiverID = @UserID AND IsRead = 0;", conn);
             cmd.Parameters.AddWithValue("@UserID", userId);
-            return Convert.ToInt32(cmd.ExecuteScalar());
+            return Convert.ToInt32(ExecuteScalar(cmd));
         }
 
         public DataTable GetUnreadMessages(int userId)
@@ -787,7 +921,7 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@UserID", userId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -797,16 +931,19 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand(
                 "UPDATE SupportMessages SET IsRead = 1 WHERE ReceiverID = @UserID AND IsRead = 0;", conn);
             cmd.Parameters.AddWithValue("@UserID", userId);
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetMessageContacts()
         {
             using SqlConnection conn = OpenConn();
-            string sql = "SELECT UserID, FullName, Role FROM Users WHERE Role <> 'Admin' ORDER BY FullName;";
+            string sql = @"SELECT UserID, FullName, Role
+                           FROM Users
+                           WHERE Role <> 'Admin' AND IsActive = 1
+                           ORDER BY FullName;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -834,21 +971,64 @@ namespace MandiDirect.Data
             cmd.Parameters.AddWithValue("@UserID", userId);
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
         public void SendMessage(int senderId, int receiverId, string subject, string messageText)
         {
+            if (string.IsNullOrWhiteSpace(subject) || subject.Length > 100
+                || string.IsNullOrWhiteSpace(messageText) || messageText.Length > 500)
+                throw new BusinessRuleException("Subject and message are required (subject up to 100 characters, message up to 500 characters).");
+
             using SqlConnection conn = OpenConn();
-            string sql = @"INSERT INTO SupportMessages (SenderID, ReceiverID, Subject, MessageText)
-                           VALUES (@SenderID, @ReceiverID, @Subject, @MessageText);";
-            using SqlCommand cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@SenderID", senderId);
-            cmd.Parameters.AddWithValue("@ReceiverID", receiverId);
-            cmd.Parameters.AddWithValue("@Subject", subject.Trim());
-            cmd.Parameters.AddWithValue("@MessageText", messageText.Trim());
-            cmd.ExecuteNonQuery();
+            using SqlTransaction transaction = BeginTransaction(conn);
+            try
+            {
+                using SqlCommand senderCommand = new SqlCommand(
+                    @"SELECT Role
+                      FROM dbo.Users WITH (UPDLOCK, HOLDLOCK)
+                      WHERE UserID = @SenderID AND IsActive = 1;", conn, transaction);
+                senderCommand.Parameters.Add("@SenderID", SqlDbType.Int).Value = senderId;
+                string? senderRole = ExecuteScalar(senderCommand)?.ToString();
+                if (senderRole == null)
+                    throw new BusinessRuleException("Your account is no longer active.");
+
+                string receiverSql = senderRole == "Admin"
+                    ? @"SELECT UserID
+                        FROM dbo.Users WITH (UPDLOCK, HOLDLOCK)
+                        WHERE UserID = @ReceiverID AND IsActive = 1 AND Role <> 'Admin';"
+                    : @"SELECT TOP (1) UserID
+                        FROM dbo.Users WITH (UPDLOCK, HOLDLOCK)
+                        WHERE Role = 'Admin' AND IsActive = 1
+                        ORDER BY UserID;";
+                using SqlCommand receiverCommand = new SqlCommand(receiverSql, conn, transaction);
+                if (senderRole == "Admin")
+                    receiverCommand.Parameters.Add("@ReceiverID", SqlDbType.Int).Value = receiverId;
+
+                object? receiverValue = ExecuteScalar(receiverCommand);
+                if (receiverValue == null || receiverValue == DBNull.Value)
+                    throw new BusinessRuleException(senderRole == "Admin"
+                        ? "Select an active non-Admin recipient."
+                        : "No active Admin is available to receive messages.");
+
+                using SqlCommand insertCommand = new SqlCommand(
+                    @"INSERT INTO dbo.SupportMessages (SenderID, ReceiverID, Subject, MessageText)
+                      VALUES (@SenderID, @ReceiverID, @Subject, @MessageText);", conn, transaction);
+                insertCommand.Parameters.Add("@SenderID", SqlDbType.Int).Value = senderId;
+                insertCommand.Parameters.Add("@ReceiverID", SqlDbType.Int).Value =
+                    Convert.ToInt32(receiverValue);
+                insertCommand.Parameters.Add("@Subject", SqlDbType.NVarChar, 100).Value = subject.Trim();
+                insertCommand.Parameters.Add("@MessageText", SqlDbType.NVarChar, 500).Value =
+                    messageText.Trim();
+                ExecuteNonQuery(insertCommand);
+                Commit(transaction);
+            }
+            catch
+            {
+                Rollback(transaction);
+                throw;
+            }
         }
 
         public (decimal Revenue, decimal FarmCost, decimal NetProfit) GetProfitKpi()
@@ -856,8 +1036,8 @@ namespace MandiDirect.Data
             using SqlConnection conn = OpenConn();
             string sql = "SELECT TotalRevenue, TotalFarmCost, NetProfit FROM vw_KPI_Profit;";
             using SqlCommand cmd = new SqlCommand(sql, conn);
-            using SqlDataReader r = cmd.ExecuteReader();
-            if (!r.Read()) return (0m, 0m, 0m);
+            using SqlDataReader r = ExecuteReader(cmd);
+            if (!Read(r)) return (0m, 0m, 0m);
             return (Convert.ToDecimal(r["TotalRevenue"]), Convert.ToDecimal(r["TotalFarmCost"]), Convert.ToDecimal(r["NetProfit"]));
         }
 
@@ -870,7 +1050,7 @@ namespace MandiDirect.Data
                            ORDER BY TotalSales DESC, CityName, AreaName;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -886,7 +1066,7 @@ namespace MandiDirect.Data
                                (SELECT COUNT(*) FROM dbo.InventoryAlerts WHERE IsRead = 0) AS OpenLowStockAlerts;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -905,7 +1085,7 @@ namespace MandiDirect.Data
                            ORDER BY a.CreatedAt DESC, a.AlertID DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -928,7 +1108,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
         }
 
@@ -954,7 +1134,7 @@ namespace MandiDirect.Data
                 : DBNull.Value;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -970,7 +1150,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@OpenTime", SqlDbType.Time).Value = openTime;
             cmd.Parameters.Add("@CloseTime", SqlDbType.Time).Value = closeTime;
             cmd.Parameters.Add("@DaysOpen", SqlDbType.NVarChar, 50).Value = daysOpen.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void UpdateHub(int nodeId, string cityName, string areaName, int managerId,
@@ -986,7 +1166,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@OpenTime", SqlDbType.Time).Value = openTime;
             cmd.Parameters.Add("@CloseTime", SqlDbType.Time).Value = closeTime;
             cmd.Parameters.Add("@DaysOpen", SqlDbType.NVarChar, 50).Value = daysOpen.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void DeleteHub(int nodeId)
@@ -995,7 +1175,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteHub", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void RestoreHub(int nodeId)
@@ -1004,7 +1184,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_RestoreHub", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@NodeID", SqlDbType.Int).Value = nodeId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetManagedProduce(string? searchTerm = null, int pageNumber = 1)
@@ -1028,7 +1208,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
         }
 
@@ -1049,7 +1229,7 @@ namespace MandiDirect.Data
             cmd.Parameters["@FarmPricePerKg"].Scale = 2;
             cmd.Parameters["@RetailPricePerKg"].Precision = 10;
             cmd.Parameters["@RetailPricePerKg"].Scale = 2;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void DeleteProduce(int produceId)
@@ -1058,7 +1238,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteProduce", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void RestoreProduce(int produceId)
@@ -1067,7 +1247,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_RestoreProduce", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@ProduceID", SqlDbType.Int).Value = produceId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetManagedUsers(
@@ -1094,7 +1274,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
             cmd.Parameters.Add("@Approve", SqlDbType.Bit).Value = approve;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataRow? GetManagedUser(int userId)
@@ -1106,7 +1286,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
         }
 
@@ -1116,14 +1296,21 @@ namespace MandiDirect.Data
             using SqlConnection conn = OpenConn();
             using SqlCommand cmd = new SqlCommand("dbo.sp_AddManagedUser", conn);
             cmd.CommandType = CommandType.StoredProcedure;
-            string passwordHash = _passwordHasher.HashPassword(new User { Role = role }, password);
+            User userForHashing = role switch
+            {
+                "Admin" => new Admin(),
+                "NodeManager" => new NodeManager(),
+                _ => throw new BusinessRuleException(
+                    "Only Admin and NodeManager accounts can be added here.")
+            };
+            string passwordHash = _passwordHasher.HashPassword(userForHashing, password);
             cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
             cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = email.Trim().ToLowerInvariant();
             cmd.Parameters.Add("@Password", SqlDbType.NVarChar, 256).Value = passwordHash;
             cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
             cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 20).Value = role;
             cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void UpdateManagedUser(int userId, string fullName, string phone, string cityArea)
@@ -1135,7 +1322,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName.Trim();
             cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 20).Value = phone.Trim();
             cmd.Parameters.Add("@CityArea", SqlDbType.NVarChar, 100).Value = cityArea.Trim();
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void SetManagedUserActive(int userId, bool isActive, int adminId)
@@ -1146,7 +1333,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
             cmd.Parameters.Add("@IsActive", SqlDbType.Bit).Value = isActive;
             cmd.Parameters.Add("@AdminUserID", SqlDbType.Int).Value = adminId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public DataTable GetManagedAnnouncements()
@@ -1159,7 +1346,7 @@ namespace MandiDirect.Data
                            ORDER BY a.CreatedAt DESC;";
             using SqlDataAdapter da = new SqlDataAdapter(sql, conn);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt;
         }
 
@@ -1172,7 +1359,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
             using SqlDataAdapter da = new SqlDataAdapter(cmd);
             DataTable dt = new DataTable();
-            da.Fill(dt);
+            Fill(da, dt);
             return dt.Rows.Count == 0 ? null : dt.Rows[0];
         }
 
@@ -1185,7 +1372,7 @@ namespace MandiDirect.Data
             cmd.Parameters.Add("@Title", SqlDbType.NVarChar, 100).Value = title.Trim();
             cmd.Parameters.Add("@MessageText", SqlDbType.NVarChar, 1000).Value = messageText.Trim();
             cmd.Parameters.Add("@Audience", SqlDbType.NVarChar, 20).Value = audience;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void DeleteAnnouncement(int announcementId)
@@ -1194,7 +1381,7 @@ namespace MandiDirect.Data
             using SqlCommand cmd = new SqlCommand("dbo.sp_DeleteAnnouncement", conn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
 
         public void SetAnnouncementActive(int announcementId, bool isActive)
@@ -1204,7 +1391,7 @@ namespace MandiDirect.Data
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@AnnouncementID", SqlDbType.Int).Value = announcementId;
             cmd.Parameters.Add("@IsActive", SqlDbType.Bit).Value = isActive;
-            cmd.ExecuteNonQuery();
+            ExecuteNonQuery(cmd);
         }
     }
 }

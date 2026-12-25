@@ -73,7 +73,7 @@ namespace MandiDirect.Services
 
         public int VerifyAndReset(string email, string code, string newPassword)
         {
-            string passwordHash = _passwordHasher.HashPassword(new User(), newPassword);
+            string passwordHash = _passwordHasher.HashPassword(new Customer(), newPassword);
             return _db.VerifyAndResetPassword(email.Trim(), code, passwordHash);
         }
 

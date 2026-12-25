@@ -438,10 +438,10 @@ GO
 -- =============================================
 
 INSERT INTO Users (FullName, Email, Password, Phone, Role, SecurityQuestion, SecurityAnswer, CityArea) VALUES
-('Usman Admin', 'admin@mandi.com', '1234', '03001111111', 'Admin', 'What is your city?', 'Lahore', 'Lahore - Model Town'),
-('Tariq Zameendar', 'farmer@mandi.com', '1234', '03002222222', 'Zameendar', 'What is your village?', 'Kasur', 'Kasur / Lahore'),
-('Bilal NodeManager', 'manager@mandi.com', '1234', '03003333333', 'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Model Town'),
-('Ali Customer', 'ali@mandi.com', '1234', '03004444444', 'Customer', 'What is your favorite fruit?', 'Mango', 'Lahore - Model Town');
+('Usman Admin', 'admin@mandi.com', 'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==', '03001111111', 'Admin', 'What is your city?', 'Lahore', 'Lahore - Model Town'),
+('Tariq Zameendar', 'farmer@mandi.com', 'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==', '03002222222', 'Zameendar', 'What is your village?', 'Kasur', 'Kasur / Lahore'),
+('Bilal NodeManager', 'manager@mandi.com', 'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==', '03003333333', 'NodeManager', 'What is your city?', 'Lahore', 'Lahore - Model Town'),
+('Ali Customer', 'ali@mandi.com', 'AQAAAAIAAYagAAAAEGKXoGhK8nupY1XsBbUOROO72mhOc5jsWxSCQomRwj37vDtaDFxMS8QhUAhL8vm68w==', '03004444444', 'Customer', 'What is your favorite fruit?', 'Mango', 'Lahore - Model Town');
 
 INSERT INTO Categories (CategoryName) VALUES
 ('Root Vegetables'),

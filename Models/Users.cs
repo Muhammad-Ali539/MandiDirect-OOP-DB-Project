@@ -1,6 +1,6 @@
 namespace MandiDirect.Models
 {
-    public class User
+    public abstract class User
     {
         public int UserId { get; set; }
         public string FullName { get; set; } = "";
@@ -9,16 +9,13 @@ namespace MandiDirect.Models
         public string Role { get; set; } = "";
         public string CityArea { get; set; } = "Lahore - Model Town";
 
-        public virtual string GetHomePage()
-        {
-            return "/Mandi/Dashboard";
-        }
+        public abstract string GetHomePage();
     }
 
     public class Admin : User
     {
         public Admin() { Role = "Admin"; }
-        public override string GetHomePage() => "/Mandi/Dashboard";
+        public override string GetHomePage() => "/Mandi/AdminReports";
     }
 
     public class Zameendar : User
@@ -27,18 +24,18 @@ namespace MandiDirect.Models
         public string FarmLocation { get; set; } = "";
         public string ProduceTypes { get; set; } = "";
         public int YearsFarmingExperience { get; set; }
-        public override string GetHomePage() => "/Mandi/Dashboard";
+        public override string GetHomePage() => "/Mandi/SupplyBatches";
     }
 
     public class NodeManager : User
     {
         public NodeManager() { Role = "NodeManager"; }
-        public override string GetHomePage() => "/Mandi/Dashboard";
+        public override string GetHomePage() => "/Mandi/NodeOperations";
     }
 
     public class Customer : User
     {
         public Customer() { Role = "Customer"; }
-        public override string GetHomePage() => "/Mandi/Dashboard";
+        public override string GetHomePage() => "/Mandi/Shop";
     }
 }

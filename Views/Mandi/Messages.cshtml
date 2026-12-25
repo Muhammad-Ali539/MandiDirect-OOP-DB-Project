@@ -43,12 +43,12 @@
 
             <div class="form-group">
                 <label for="subject">Subject</label>
-                <input id="subject" type="text" name="subject" class="input-control" placeholder="e.g., Pickup timing or stock query" required />
+                <input id="subject" type="text" name="subject" class="input-control" maxlength="100" placeholder="e.g., Pickup timing or stock query" required />
             </div>
 
             <div class="form-group">
                 <label for="messageText">Message</label>
-                <textarea id="messageText" name="messageText" rows="4" class="input-control" placeholder="Write your message here..." required></textarea>
+                <textarea id="messageText" name="messageText" rows="4" class="input-control" maxlength="500" placeholder="Write your message here..." required></textarea>
             </div>
 
             <button type="submit" class="btn-primary">Send Message</button>
@@ -67,6 +67,9 @@
             {
                 int contactId = conversation.Key;
                 DataRow firstMessage = conversation.First();
+                string replySubject = "Re: " + firstMessage["Subject"].ToString();
+                if (replySubject.Length > 100)
+                    replySubject = replySubject[..100];
                 string contactName = Convert.ToInt32(firstMessage["SenderID"]) == contactId
                     ? firstMessage["SenderName"].ToString() ?? "User"
                     : firstMessage["ReceiverName"].ToString() ?? "User";
@@ -87,10 +90,10 @@
                         <form method="post" action="/Mandi/SendMessage" style="border-top:1px solid #e5e7eb;padding-top:12px;">
                             @Html.AntiForgeryToken()
                             <input type="hidden" name="receiverId" value="@contactId" />
-                            <input type="hidden" name="subject" value="Re: @firstMessage["Subject"]" />
+                            <input type="hidden" name="subject" value="@replySubject" />
                             <div class="form-group">
                                 <label for="reply-@contactId">Reply</label>
-                                <textarea id="reply-@contactId" name="messageText" rows="2" class="input-control" required></textarea>
+                                <textarea id="reply-@contactId" name="messageText" rows="2" class="input-control" maxlength="500" required></textarea>
                             </div>
                             <button type="submit" class="btn-green">Reply to @contactName</button>
                         </form>
