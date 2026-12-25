@@ -7,7 +7,7 @@ namespace MandiDirect.Models
         public string Email { get; set; } = "";
         public string Phone { get; set; } = "";
         public string Role { get; set; } = "";
-        public string CityArea { get; set; } = "Lahore - Model Town";
+        public string CityArea { get; set; } = "Lahore - Model Town Hub";
 
         public abstract string GetHomePage();
     }

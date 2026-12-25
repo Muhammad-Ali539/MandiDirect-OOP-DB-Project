@@ -193,6 +193,160 @@ WHERE NOT EXISTS (
 );
 GO
 
+IF COL_LENGTH('dbo.OrderItems', 'UnitFarmPrice') IS NULL
+    ALTER TABLE dbo.OrderItems ADD UnitFarmPrice DECIMAL(10, 2) NULL;
+GO
+
+IF COL_LENGTH('dbo.ProducePrices', 'CreatedAt') IS NULL
+    ALTER TABLE dbo.ProducePrices ADD CreatedAt DATETIME NOT NULL
+        CONSTRAINT DF_ProducePrices_CreatedAt DEFAULT (GETDATE()) WITH VALUES;
+GO
+
+;WITH CurrentPriceRank AS
+(
+    SELECT PriceID,
+           ROW_NUMBER() OVER (
+               PARTITION BY ProduceID
+               ORDER BY CreatedAt DESC, PriceID DESC
+           ) AS RowNumber
+    FROM dbo.ProducePrices
+    WHERE IsCurrent = 1
+)
+UPDATE pp
+SET IsCurrent = 0
+FROM dbo.ProducePrices pp
+JOIN CurrentPriceRank rank ON rank.PriceID = pp.PriceID
+WHERE rank.RowNumber > 1;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID('dbo.ProducePrices')
+      AND name = 'UX_ProducePrices_OneCurrentPerProduce'
+)
+    CREATE UNIQUE INDEX UX_ProducePrices_OneCurrentPerProduce
+        ON dbo.ProducePrices (ProduceID)
+        WHERE IsCurrent = 1;
+GO
+
+UPDATE oi
+SET UnitFarmPrice = pp.FarmPricePerKg
+FROM dbo.OrderItems oi
+JOIN dbo.ProducePrices pp
+  ON pp.ProduceID = oi.ProduceID
+ AND pp.IsCurrent = 1
+WHERE oi.UnitFarmPrice IS NULL;
+GO
+
+IF EXISTS (SELECT 1 FROM dbo.OrderItems WHERE UnitFarmPrice IS NULL)
+BEGIN
+    ;THROW 51020, 'Order item farm prices could not be backfilled from current produce prices.', 1;
+END;
+
+ALTER TABLE dbo.OrderItems ALTER COLUMN UnitFarmPrice DECIMAL(10, 2) NOT NULL;
+GO
+
+IF COL_LENGTH('dbo.Payments', 'PaymentStatus') IS NULL
+    ALTER TABLE dbo.Payments ADD PaymentStatus NVARCHAR(20) NOT NULL
+        CONSTRAINT DF_Payments_PaymentStatus DEFAULT ('Paid') WITH VALUES;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID('dbo.Payments')
+      AND name = 'CK_Payments_PaymentStatus'
+)
+    ALTER TABLE dbo.Payments
+        ADD CONSTRAINT CK_Payments_PaymentStatus
+        CHECK (PaymentStatus IN ('Paid', 'Refunded'));
+GO
+
+UPDATE pay
+SET PaymentStatus = 'Refunded'
+FROM dbo.Payments pay
+JOIN dbo.Deliveries d ON d.OrderID = pay.OrderID
+WHERE d.PickupStatus = 'Cancelled'
+  AND pay.PaymentStatus = 'Paid';
+GO
+
+IF COL_LENGTH('dbo.Users', 'CityArea') IS NULL
+    ALTER TABLE dbo.Users ADD CityArea NVARCHAR(100) NOT NULL
+        CONSTRAINT DF_Users_CityArea DEFAULT N'Lahore - Model Town Hub' WITH VALUES;
+GO
+
+DECLARE @CityAreaDefaultName SYSNAME;
+DECLARE @CityAreaDefaultDefinition NVARCHAR(4000);
+DECLARE @DropCityAreaDefaultSql NVARCHAR(500);
+
+SELECT @CityAreaDefaultName = dc.name,
+       @CityAreaDefaultDefinition = dc.definition
+FROM sys.default_constraints dc
+JOIN sys.columns c ON c.object_id = dc.parent_object_id
+                  AND c.column_id = dc.parent_column_id
+WHERE dc.parent_object_id = OBJECT_ID('dbo.Users')
+  AND c.name = 'CityArea';
+
+IF @CityAreaDefaultDefinition IS NULL
+   OR @CityAreaDefaultDefinition NOT LIKE N'%Lahore - Model Town Hub%'
+BEGIN
+    IF @CityAreaDefaultName IS NOT NULL
+    BEGIN
+        SET @DropCityAreaDefaultSql =
+            N'ALTER TABLE dbo.Users DROP CONSTRAINT ' + QUOTENAME(@CityAreaDefaultName);
+        EXEC sys.sp_executesql @DropCityAreaDefaultSql;
+    END;
+
+    ALTER TABLE dbo.Users
+        ADD CONSTRAINT DF_Users_CityArea
+        DEFAULT N'Lahore - Model Town Hub' FOR CityArea;
+END;
+GO
+
+DECLARE @DemoCityAreas TABLE (
+    Email NVARCHAR(100) NOT NULL PRIMARY KEY,
+    CityArea NVARCHAR(100) NOT NULL
+);
+INSERT INTO @DemoCityAreas (Email, CityArea) VALUES
+    ('admin@mandi.com', 'Lahore - Model Town Hub'),
+    ('farmer@mandi.com', 'Lahore - Model Town Hub'),
+    ('manager@mandi.com', 'Lahore - Model Town Hub'),
+    ('manager2@mandi.com', 'Lahore - Johar Town Hub'),
+    ('manager3@mandi.com', 'Lahore - Faisal Town'),
+    ('ali@mandi.com', 'Lahore - Model Town Hub');
+
+UPDATE u
+SET CityArea = demo.CityArea
+FROM dbo.Users u
+JOIN @DemoCityAreas demo ON demo.Email = LOWER(u.Email)
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.CityNodes cn
+    WHERE cn.CityName + N' - ' + cn.AreaName = demo.CityArea
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.Orders') AND name = 'IX_Orders_CustomerID')
+    CREATE INDEX IX_Orders_CustomerID ON dbo.Orders (CustomerID);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.Orders') AND name = 'IX_Orders_NodeID')
+    CREATE INDEX IX_Orders_NodeID ON dbo.Orders (NodeID);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.OrderItems') AND name = 'IX_OrderItems_ProduceID')
+    CREATE INDEX IX_OrderItems_ProduceID ON dbo.OrderItems (ProduceID);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.Deliveries') AND name = 'IX_Deliveries_PickupStatus')
+    CREATE INDEX IX_Deliveries_PickupStatus ON dbo.Deliveries (PickupStatus);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.SupplyBatches') AND name = 'IX_SupplyBatches_NodeID_Status')
+    CREATE INDEX IX_SupplyBatches_NodeID_Status ON dbo.SupplyBatches (NodeID, Status);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.InventoryAlerts') AND name = 'IX_InventoryAlerts_IsRead')
+    CREATE INDEX IX_InventoryAlerts_IsRead ON dbo.InventoryAlerts (IsRead);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.SupportMessages') AND name = 'IX_SupportMessages_ReceiverID_IsRead')
+    CREATE INDEX IX_SupportMessages_ReceiverID_IsRead ON dbo.SupportMessages (ReceiverID, IsRead);
+GO
+
 IF NOT EXISTS (
     SELECT 1
     FROM sys.check_constraints
@@ -222,11 +376,10 @@ GO
 ALTER VIEW dbo.vw_KPI_Profit AS
 SELECT
     ISNULL(SUM(oi.QuantityKg * oi.UnitPrice), 0) AS TotalRevenue,
-    ISNULL(SUM(oi.QuantityKg * pp.FarmPricePerKg), 0) AS TotalFarmCost,
-    ISNULL(SUM(oi.QuantityKg * (oi.UnitPrice - pp.FarmPricePerKg)), 0) AS NetProfit
+    ISNULL(SUM(oi.QuantityKg * oi.UnitFarmPrice), 0) AS TotalFarmCost,
+    ISNULL(SUM(oi.QuantityKg * (oi.UnitPrice - oi.UnitFarmPrice)), 0) AS NetProfit
 FROM dbo.OrderItems oi
 JOIN dbo.Deliveries d ON d.OrderID = oi.OrderID
-JOIN dbo.ProducePrices pp ON oi.ProduceID = pp.ProduceID AND pp.IsCurrent = 1
 WHERE d.PickupStatus <> 'Cancelled';
 GO
 
@@ -243,11 +396,10 @@ WITH NodeOrderSales AS (
 NodeProfit AS (
     SELECT
         o.NodeID,
-        SUM(oi.QuantityKg * (oi.UnitPrice - pp.FarmPricePerKg)) AS TotalProfit
+        SUM(oi.QuantityKg * (oi.UnitPrice - oi.UnitFarmPrice)) AS TotalProfit
     FROM dbo.Orders o
     JOIN dbo.Deliveries d ON d.OrderID = o.OrderID
     JOIN dbo.OrderItems oi ON oi.OrderID = o.OrderID
-    JOIN dbo.ProducePrices pp ON pp.ProduceID = oi.ProduceID AND pp.IsCurrent = 1
     WHERE d.PickupStatus <> 'Cancelled'
     GROUP BY o.NodeID
 ),
@@ -1128,6 +1280,11 @@ BEGIN
 END;
 GO
 
+IF COL_LENGTH('dbo.SupplyBatches', 'IsActive') IS NULL
+    ALTER TABLE dbo.SupplyBatches ADD IsActive BIT NOT NULL
+        CONSTRAINT DF_SupplyBatches_IsActive DEFAULT 1 WITH VALUES;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_GetPendingManagerBatches
     @ManagerID INT
 AS
@@ -1605,11 +1762,6 @@ BEGIN
 END;
 GO
 
-IF COL_LENGTH('dbo.SupplyBatches', 'IsActive') IS NULL
-    ALTER TABLE dbo.SupplyBatches ADD IsActive BIT NOT NULL
-        CONSTRAINT DF_SupplyBatches_IsActive DEFAULT 1 WITH VALUES;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_ApproveBatch
     @BatchID INT,
     @ManagerID INT
@@ -1674,6 +1826,18 @@ BEGIN
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         THROW;
     END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ExpireOldBatches
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE dbo.SupplyBatches
+    SET Status = 'Expired'
+    WHERE Status = 'Pending'
+      AND ExpiryDate < CONVERT(DATE, GETDATE());
 END;
 GO
 
@@ -1840,6 +2004,90 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_CancelOrder
+    @OrderID INT,
+    @CustomerID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @NodeID INT;
+        DECLARE @PickupStatus NVARCHAR(20);
+        DECLARE @PaymentStatus NVARCHAR(20);
+
+        SELECT @NodeID = o.NodeID,
+               @PickupStatus = d.PickupStatus
+        FROM dbo.Orders o WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.Deliveries d WITH (UPDLOCK, HOLDLOCK) ON d.OrderID = o.OrderID
+        WHERE o.OrderID = @OrderID
+          AND (@CustomerID IS NULL OR o.CustomerID = @CustomerID);
+
+        IF @PickupStatus IS NULL
+            RAISERROR('Order was not found.', 16, 1);
+
+        IF @PickupStatus <> 'ReadyForPickup'
+            RAISERROR('This order can no longer be cancelled.', 16, 1);
+
+        SELECT @PaymentStatus = PaymentStatus
+        FROM dbo.Payments WITH (UPDLOCK, HOLDLOCK)
+        WHERE OrderID = @OrderID;
+
+        IF @PaymentStatus IS NULL OR @PaymentStatus <> 'Paid'
+            RAISERROR('The order payment cannot be refunded.', 16, 1);
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.OrderItems WHERE OrderID = @OrderID)
+            RAISERROR('Order details were not found.', 16, 1);
+
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.OrderItems oi
+            LEFT JOIN dbo.NodeInventory ni
+              ON ni.NodeID = @NodeID
+             AND ni.ProduceID = oi.ProduceID
+            WHERE oi.OrderID = @OrderID
+              AND ni.InventoryID IS NULL
+        )
+            RAISERROR('Order stock could not be restored.', 16, 1);
+
+        UPDATE ni
+        SET AvailableKg = ni.AvailableKg + oi.QuantityKg
+        FROM dbo.NodeInventory ni WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.OrderItems oi ON oi.ProduceID = ni.ProduceID
+        WHERE ni.NodeID = @NodeID
+          AND oi.OrderID = @OrderID;
+
+        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM dbo.OrderItems WHERE OrderID = @OrderID)
+            RAISERROR('Order stock could not be restored.', 16, 1);
+
+        UPDATE dbo.Deliveries
+        SET PickupStatus = 'Cancelled',
+            CollectedAt = NULL
+        WHERE OrderID = @OrderID
+          AND PickupStatus = 'ReadyForPickup';
+
+        IF @@ROWCOUNT <> 1
+            RAISERROR('The order status changed; refresh and try again.', 16, 1);
+
+        UPDATE dbo.Payments
+        SET PaymentStatus = 'Refunded'
+        WHERE OrderID = @OrderID
+          AND PaymentStatus = 'Paid';
+
+        IF @@ROWCOUNT <> 1
+            RAISERROR('The order payment could not be refunded.', 16, 1);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_PlaceOrder
     @CustomerID INT,
     @NodeID INT,
@@ -1860,7 +2108,28 @@ BEGIN
 
         DECLARE @Stock DECIMAL(10, 2);
         DECLARE @Price DECIMAL(10, 2);
+        DECLARE @FarmPrice DECIMAL(10, 2);
         DECLARE @Total DECIMAL(10, 2);
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Users WITH (UPDLOCK, HOLDLOCK)
+            WHERE UserID = @CustomerID
+              AND Role = 'Customer'
+              AND IsActive = 1
+        )
+            RAISERROR('Only active Customer accounts can place orders.', 16, 1);
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.CityNodes WITH (UPDLOCK, HOLDLOCK)
+            WHERE NodeID = @NodeID AND IsActive = 1
+        )
+            RAISERROR('The selected hub is inactive.', 16, 1);
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Produce WITH (UPDLOCK, HOLDLOCK)
+            WHERE ProduceID = @ProduceID AND IsActive = 1
+        )
+            RAISERROR('The selected produce is inactive.', 16, 1);
 
         SELECT @Stock = AvailableKg
         FROM dbo.NodeInventory WITH (UPDLOCK, HOLDLOCK)
@@ -1869,9 +2138,13 @@ BEGIN
         IF @Stock IS NULL OR @Stock < @QuantityKg
             RAISERROR('Not enough stock available at this city node.', 16, 1);
 
-        SELECT @Price = RetailPricePerKg
-        FROM dbo.ProducePrices
+        SELECT @FarmPrice = FarmPricePerKg,
+               @Price = RetailPricePerKg
+        FROM dbo.ProducePrices WITH (UPDLOCK, HOLDLOCK)
         WHERE ProduceID = @ProduceID AND IsCurrent = 1;
+
+        IF @Price IS NULL OR @FarmPrice IS NULL
+            RAISERROR('The selected produce has no current price.', 16, 1);
 
         SET @Total = @Price * @QuantityKg;
         SET @GeneratedCode = UPPER(LEFT(REPLACE(CAST(NEWID() AS VARCHAR(36)), '-', ''), 6));
@@ -1880,8 +2153,8 @@ BEGIN
         VALUES (@CustomerID, @NodeID, @Total);
         SET @NewOrderID = CONVERT(INT, SCOPE_IDENTITY());
 
-        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice)
-        VALUES (@NewOrderID, @ProduceID, @QuantityKg, @Price);
+        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice, UnitFarmPrice)
+        VALUES (@NewOrderID, @ProduceID, @QuantityKg, @Price, @FarmPrice);
 
         INSERT INTO dbo.Payments (OrderID, AmountPaid, PaymentMethod)
         VALUES (@NewOrderID, @Total, @PaymentMethod);
@@ -2012,6 +2285,7 @@ BEGIN
 
         DECLARE @Stock DECIMAL(10, 2);
         DECLARE @Price DECIMAL(10, 2);
+        DECLARE @FarmPrice DECIMAL(10, 2);
         DECLARE @OrderID INT;
         DECLARE @ManagerID INT;
 
@@ -2022,19 +2296,20 @@ BEGIN
         IF @Stock IS NULL OR @Stock < @QuantityKg
             RAISERROR('Demo order needs more stock at its hub.', 16, 1);
 
-        SELECT @Price = RetailPricePerKg
+        SELECT @FarmPrice = FarmPricePerKg,
+               @Price = RetailPricePerKg
         FROM dbo.ProducePrices
         WHERE ProduceID = @ProduceID AND IsCurrent = 1;
 
-        IF @Price IS NULL
+        IF @Price IS NULL OR @FarmPrice IS NULL
             RAISERROR('Demo order produce needs a current price.', 16, 1);
 
         INSERT INTO dbo.Orders (CustomerID, NodeID, TotalAmount)
         VALUES (@CustomerID, @NodeID, @Price * @QuantityKg);
         SET @OrderID = CONVERT(INT, SCOPE_IDENTITY());
 
-        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice)
-        VALUES (@OrderID, @ProduceID, @QuantityKg, @Price);
+        INSERT INTO dbo.OrderItems (OrderID, ProduceID, QuantityKg, UnitPrice, UnitFarmPrice)
+        VALUES (@OrderID, @ProduceID, @QuantityKg, @Price, @FarmPrice);
 
         INSERT INTO dbo.Payments (OrderID, AmountPaid, PaymentMethod)
         VALUES (@OrderID, @Price * @QuantityKg, 'Card');
@@ -2052,13 +2327,9 @@ BEGIN
         END;
         ELSE IF @PickupStatus = 'Cancelled'
         BEGIN
-            UPDATE dbo.NodeInventory
-            SET AvailableKg = AvailableKg + @QuantityKg
-            WHERE NodeID = @NodeID AND ProduceID = @ProduceID;
-
-            UPDATE dbo.Deliveries
-            SET PickupStatus = 'Cancelled', CollectedAt = NULL
-            WHERE OrderID = @OrderID;
+            EXEC dbo.sp_CancelOrder
+                @OrderID = @OrderID,
+                @CustomerID = @CustomerID;
         END;
 
         COMMIT TRANSACTION;
@@ -2207,8 +2478,8 @@ DECLARE @StockKg DECIMAL(10, 2);
 DECLARE @StockBatchID INT;
 DECLARE @StockBatchStatus NVARCHAR(20);
 DECLARE @StockManagerID INT;
-DECLARE @StockHarvestDate DATE = '2026-01-01';
-DECLARE @StockExpiryDate DATE = '2099-12-31';
+DECLARE @StockHarvestDate DATE = DATEADD(DAY, -2, CONVERT(DATE, GETDATE()));
+DECLARE @StockExpiryDate DATE = DATEADD(DAY, 28, @StockHarvestDate);
 
 WHILE EXISTS (SELECT 1 FROM @DemoStockSeeds WHERE IsProcessed = 0)
 BEGIN
@@ -2236,8 +2507,6 @@ BEGIN
               AND NodeID = @StockNodeID
               AND ProduceID = @StockProduceID
               AND SuppliedKg = @StockKg
-              AND HarvestDate = @StockHarvestDate
-              AND ExpiryDate = @StockExpiryDate
         )
         BEGIN
             INSERT INTO dbo.SupplyBatches
@@ -2255,8 +2524,6 @@ BEGIN
           AND NodeID = @StockNodeID
           AND ProduceID = @StockProduceID
           AND SuppliedKg = @StockKg
-          AND HarvestDate = @StockHarvestDate
-          AND ExpiryDate = @StockExpiryDate
         ORDER BY BatchID;
 
         IF @StockBatchStatus = 'Pending'
@@ -2381,6 +2648,25 @@ AND NOT EXISTS (SELECT 1 FROM dbo.InventoryAlerts WHERE IsRead = 0)
     VALUES (@ModelTownNodeID, @SpinachID,
             'Demo low-stock alert: Organic Spinach at Model Town Hub is below 15 Kg.', 0);
 END;
+GO
+
+DECLARE @SeedBatchHarvestDate DATE = DATEADD(DAY, -2, CONVERT(DATE, GETDATE()));
+DECLARE @SeedBatchExpiryDate DATE = DATEADD(DAY, 28, @SeedBatchHarvestDate);
+
+UPDATE sb
+SET HarvestDate = @SeedBatchHarvestDate,
+    ExpiryDate = @SeedBatchExpiryDate
+FROM dbo.SupplyBatches sb
+JOIN dbo.Users u ON u.UserID = sb.ZameendarID
+JOIN dbo.Produce p ON p.ProduceID = sb.ProduceID
+JOIN dbo.CityNodes cn ON cn.NodeID = sb.NodeID
+WHERE LOWER(u.Email) = 'farmer@mandi.com'
+  AND sb.HarvestDate = '2026-01-01'
+  AND sb.ExpiryDate = '2099-12-31'
+  AND sb.SuppliedKg IN (8.00, 12.00)
+  AND p.ProduceName IN ('Fresh Potatoes', 'Organic Spinach')
+  AND cn.CityName = 'Lahore'
+  AND cn.AreaName IN ('Model Town Hub', 'Johar Town Hub', 'Faisal Town');
 GO
 
 EXEC dbo.sp_SeedDemoData;

@@ -4,7 +4,7 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
     string userName = ViewBag.UserName ?? "User";
     string userRole = ViewBag.UserRole ?? "Customer";
-    string cityArea = ViewBag.CityArea ?? "Lahore - Model Town";
+    string cityArea = ViewBag.CityArea ?? "Lahore - Model Town Hub";
     int alertCount = ((DataTable)(ViewBag.Notifications ?? new DataTable())).Rows.Count;
     int orderCount = ((DataTable)(ViewBag.CustomerOrders ?? new DataTable())).Rows.Count;
     int batchCount = ((DataTable)(ViewBag.Batches ?? new DataTable())).Rows.Count;

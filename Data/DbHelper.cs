@@ -199,7 +199,7 @@ namespace MandiDirect.Data
                 user.Email = r["Email"].ToString() ?? "";
                 user.Phone = r["Phone"].ToString() ?? "";
                 user.Role = role;
-                user.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town";
+                user.CityArea = r["CityArea"].ToString() ?? "Lahore - Model Town Hub";
                 storedPassword = r["Password"].ToString() ?? "";
                 lockoutEnd = r["LoginLockoutEnd"] == DBNull.Value
                     ? null
@@ -693,81 +693,23 @@ JOIN LoginAttempt a ON a.UserID = u.UserID;";
 
         public void CancelOrder(int orderId, int customerId)
         {
-            CancelOrderCore(orderId, customerId);
+            ExecuteCancelOrderProcedure(orderId, customerId);
         }
 
         public void CancelOrderByAdmin(int orderId)
         {
-            CancelOrderCore(orderId, null);
+            ExecuteCancelOrderProcedure(orderId, null);
         }
 
-        private void CancelOrderCore(int orderId, int? customerId)
+        private void ExecuteCancelOrderProcedure(int orderId, int? customerId)
         {
             using SqlConnection conn = OpenConn();
-            using SqlTransaction transaction = BeginTransaction(conn);
-            try
-            {
-                string statusSql = @"SELECT d.PickupStatus
-                                     FROM Orders o
-                                     JOIN Deliveries d WITH (UPDLOCK, HOLDLOCK) ON o.OrderID = d.OrderID
-                                     WHERE o.OrderID = @OrderID
-                                       AND (@CustomerID IS NULL OR o.CustomerID = @CustomerID);";
-                using SqlCommand statusCmd = new SqlCommand(statusSql, conn, transaction);
-                statusCmd.Parameters.AddWithValue("@OrderID", orderId);
-                statusCmd.Parameters.Add(new SqlParameter("@CustomerID", SqlDbType.Int)
-                {
-                    Value = customerId.HasValue ? (object)customerId.Value : DBNull.Value
-                });
-                string? status = ExecuteScalar(statusCmd)?.ToString();
-
-                if (status == null)
-                    throw new BusinessRuleException("Order was not found.");
-                if (status != "ReadyForPickup")
-                    throw new BusinessRuleException("This order can no longer be cancelled.");
-
-                string stockSql = @"SELECT o.NodeID, oi.ProduceID, oi.QuantityKg
-                                    FROM Orders o
-                                    JOIN OrderItems oi ON o.OrderID = oi.OrderID
-                                    WHERE o.OrderID = @OrderID;";
-                using SqlCommand stockCmd = new SqlCommand(stockSql, conn, transaction);
-                stockCmd.Parameters.AddWithValue("@OrderID", orderId);
-                using SqlDataReader reader = ExecuteReader(stockCmd);
-                if (!Read(reader))
-                    throw new BusinessRuleException("Order details were not found.");
-
-                int nodeId = Convert.ToInt32(reader["NodeID"]);
-                int produceId = Convert.ToInt32(reader["ProduceID"]);
-                decimal quantityKg = Convert.ToDecimal(reader["QuantityKg"]);
-                reader.Close();
-
-                using (SqlCommand stockUpdate = new SqlCommand(
-                    @"UPDATE NodeInventory SET AvailableKg = AvailableKg + @QuantityKg
-                      WHERE NodeID = @NodeID AND ProduceID = @ProduceID;",
-                    conn, transaction))
-                {
-                    stockUpdate.Parameters.AddWithValue("@NodeID", nodeId);
-                    stockUpdate.Parameters.AddWithValue("@ProduceID", produceId);
-                    stockUpdate.Parameters.AddWithValue("@QuantityKg", quantityKg);
-                    ExecuteNonQuery(stockUpdate);
-                }
-
-                using (SqlCommand cancelCmd = new SqlCommand(
-                    @"UPDATE Deliveries
-                      SET PickupStatus = 'Cancelled', CollectedAt = NULL
-                      WHERE OrderID = @OrderID AND PickupStatus = 'ReadyForPickup';", conn, transaction))
-                {
-                    cancelCmd.Parameters.AddWithValue("@OrderID", orderId);
-                    if (ExecuteNonQuery(cancelCmd) != 1)
-                        throw new BusinessRuleException("The order status changed; refresh and try again.");
-                }
-
-                Commit(transaction);
-            }
-            catch
-            {
-                Rollback(transaction);
-                throw;
-            }
+            using SqlCommand command = new SqlCommand("dbo.sp_CancelOrder", conn);
+            command.CommandType = CommandType.StoredProcedure;
+            command.Parameters.Add("@OrderID", SqlDbType.Int).Value = orderId;
+            command.Parameters.Add("@CustomerID", SqlDbType.Int).Value =
+                customerId.HasValue ? customerId.Value : DBNull.Value;
+            ExecuteNonQuery(command);
         }
 
         public DataTable GetAdminOrders(string status, string? searchTerm, int pageNumber)
