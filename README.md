@@ -81,3 +81,4 @@
 For a database demonstration, optionally execute `Database/Demo queries.sql` in SSMS after the setup scripts. It shows the stock triggers, procedure validation, transaction rollback, and KPI views; every data-changing example is rolled back.
 ##End
 ##
+#
